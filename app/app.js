@@ -356,7 +356,14 @@ function drawRight(changedTab) {
             saveIt.disabled = !view.url;
             saveIt.onclick = () => send({ type: 'save' });
             pair.append(openIt, saveIt);
-            body.append(field, pair, make('div', 'say', `Exports go to ${view.exportsTo}`));
+            // Pictures of each stage and a video of the whole demo, for where the demo cannot be played.
+            const shoot = make('button', 'small', 'Export pictures and video');
+            shoot.title = 'Plays the demo once through, at the size the stage is now, and saves a picture of each stage and a video of it all';
+            shoot.disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
+            shoot.onclick = () => send({ type: 'film' });
+            const media = make('div', 'pair');
+            media.appendChild(shoot);
+            body.append(field, pair, media, make('div', 'say', `Exports go to ${view.exportsTo}`));
 
             // Sign-in details are read from the environment each time the demo runs.
             const env = make('div', 'env');
@@ -415,6 +422,46 @@ on('view', (next) => {
     drawRight(false);
 });
 on('ask', () => ask({ add: true }));
+
+// --------------------------------------------------------------------------------------
+// Filming. While a video of the demo is being made, the app sends pictures of the stage
+// as it plays. Each is drawn on a canvas here, the browser makes a video of the canvas as
+// it changes, and the video is sent back piece by piece for the app to write to a file.
+// --------------------------------------------------------------------------------------
+let film = null;                  // { canvas, recorder } once the first picture has come
+let filmed = Promise.resolve();   // what is still to be done, in the order it came
+const later = (work) => { filmed = filmed.then(work).catch(() => {}); };
+on('film', (message) => later(async () => {
+    if (message.start) {
+        film = {};
+    } else if (message.frame && film) {
+        const picture = await createImageBitmap(new Blob([message.frame], { type: 'image/jpeg' }));
+        if (!film.canvas) {
+            // The video is the size of the first picture.
+            film.canvas = make('canvas');
+            film.canvas.width = picture.width;
+            film.canvas.height = picture.height;
+            const kind = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((one) => MediaRecorder.isTypeSupported(one));
+            film.recorder = new MediaRecorder(film.canvas.captureStream(30), { mimeType: kind, videoBitsPerSecond: 8e6 });
+            film.recorder.ondataavailable = (e) => later(async () => {
+                if (e.data.size) send({ type: 'filmed', chunk: await e.data.arrayBuffer() });
+            });
+            film.recorder.start(1000);   // a piece each second
+            film.began = performance.now();
+        }
+        film.canvas.getContext('2d').drawImage(picture, 0, 0, film.canvas.width, film.canvas.height);
+        picture.close();
+    } else if (message.stop && film) {
+        const { recorder, began } = film;
+        film = null;
+        if (recorder) {
+            await new Promise((stopped) => { recorder.onstop = stopped; recorder.stop(); });
+        }
+        // After the last piece, which is already waiting its turn: the end, and how long the video is.
+        const ms = recorder ? performance.now() - began : 0;
+        later(() => send({ type: 'filmed', end: true, ms }));
+    }
+}));
 send({ type: 'hello' });
 reportBounds();
 $('address').focus();

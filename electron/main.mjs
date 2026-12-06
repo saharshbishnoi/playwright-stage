@@ -7,7 +7,7 @@
 // time, and closes with the app.
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ import { chromium } from 'playwright-core';
 import { envFile } from '../src/env.mjs';
 import { Projects } from '../src/projects.mjs';
 import { Stage } from '../src/stage.mjs';
+import { lengthBytes, roomForLength } from '../src/webm.mjs';
 
 const FILES = [{ name: 'Playwright Stage demo', extensions: ['json'] }];
 // The sizes a stage is commonly shown at. One press in the bar sizes the window around the
@@ -154,6 +155,44 @@ async function start() {
         if (x !== now.x || y !== now.y) win.setPosition(x, y);
     };
 
+    // Filming. A picture of the stage is taken many times a second and handed to the
+    // panels' page, where the browser makes a video of them as they come: a browser can,
+    // and this program has no way of its own. The video comes back in pieces (see 'filmed'
+    // below), which are written to the file as they arrive.
+    let filming = null;   // { to, ended, over, length } while a film is being made
+    const film = async (file) => {
+        const to = createWriteStream(file);
+        let over = () => {};
+        filming = { to, ended: new Promise((done) => { over = done; }), over, length: null, ms: 0 };
+        win.webContents.send('film', { start: true });
+        let busy = false;
+        const each = setInterval(async () => {
+            if (busy || !alive()) return;   // a picture still being taken is not waited for: that moment is missed
+            busy = true;
+            try {
+                const picture = await view.webContents.capturePage();
+                if (alive() && filming && !picture.isEmpty()) win.webContents.send('film', { frame: picture.toJPEG(90) });
+            } catch { /* the stage was busy: the next moment will do */ }
+            busy = false;
+        }, 40);
+        // Stop filming. Says whether there is a video in the file.
+        return async function stop() {
+            clearInterval(each);
+            if (alive()) win.webContents.send('film', { stop: true });
+            // The panels' page says when the last piece has been sent; it is not waited for for ever.
+            await Promise.race([filming.ended, new Promise((late) => setTimeout(late, 10000))]);
+            const { length, ms } = filming;
+            filming = null;
+            await new Promise((closed) => to.end(closed));
+            // Now that it is known, the video is told how long it is (see src/webm.mjs).
+            if (length && length.at >= 0 && ms > 0) {
+                const again = openSync(file, 'r+');
+                try { writeSync(again, lengthBytes(ms, length.scale), 0, 8, length.at); } finally { closeSync(again); }
+            }
+            return to.bytesWritten > 0;
+        };
+    };
+
     stage = new Stage({
         out,
         projects: new Projects(projectsIn),
@@ -173,6 +212,8 @@ async function start() {
             focus: () => { if (alive()) view.webContents.focus(); },
             reveal: (folder) => shell.openPath(folder),
             env: readEnv,
+            snap: async (file) => writeFileSync(file, (await view.webContents.capturePage()).toPNG()),
+            film,
             fullScreen: (on) => { if (alive()) win.setFullScreen(on); },
             // Saving and opening go through the computer's own file windows, so it is the
             // person at the keyboard, never a page, who says which file.
@@ -211,6 +252,23 @@ async function start() {
         } else if (message.type === 'size') {
             const size = SIZES.find(([width, height]) => width === message.width && height === message.height);
             if (size && !stage.presenting) fit(size);
+        } else if (message.type === 'filmed') {
+            // A piece of the video being made, or word that the last piece has been sent.
+            // It is written only while a film is being made, and only to that film's file.
+            if (!filming) return;
+            if (message.chunk instanceof ArrayBuffer || ArrayBuffer.isView(message.chunk)) {
+                let piece = Buffer.from(message.chunk.buffer || message.chunk, message.chunk.byteOffset || 0, message.chunk.byteLength);
+                if (!filming.length) {
+                    // The first piece is the top of the file: room is made in it for the video's length.
+                    filming.length = roomForLength(piece);
+                    piece = filming.length.bytes;
+                }
+                if (filming.to.bytesWritten + piece.length < 8e9) filming.to.write(piece);
+            }
+            if (message.end) {
+                filming.ms = Math.min(Number(message.ms) || 0, 864e5);
+                filming.over();
+            }
         } else if (message.type === 'devtools') {
             view.webContents.openDevTools({ mode: 'detach' });   // the browser's own tools, for the site on the stage
         } else {
