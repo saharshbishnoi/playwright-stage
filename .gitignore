@@ -3,3 +3,6 @@ node_modules/
 
 # Demos exported from the app.
 exports/
+
+# Standalone builds made by npm run package.
+dist/
