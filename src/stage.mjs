@@ -1,17 +1,22 @@
-// The stage: the app itself. It opens one window showing the real site, floats the two
-// panels over it, keeps the recording, plays it back as a preview, and exports it.
+// The stage: what the app knows and does, apart from its window.
 //
-// Everything the app knows is held here. The panels only draw the `view` they are sent and
-// send back messages such as { type: 'addStage', name }. Messages come from inside a web
-// page, so each is checked before it is acted on, and none can name a file or a command.
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+// It keeps the recording, takes in what the recorder sees, plays the demo back as a
+// preview, and exports it. The window around it (see electron/main.mjs) is its `host`:
+//
+//     host.page            the Playwright page showing the site
+//     host.show(view)      draw this in the panels
+//     host.picture()       a small picture of the stage, as a data: address
+//     host.clean()         forget cookies and everything the site has stored
+//     host.focus()         give the stage the keyboard
+//     host.reveal(folder)  open a folder in the computer's file manager
+//
+// The panels only draw the `view` they are sent and send back messages such as
+// { type: 'addStage', name }. Each message is checked before it is acted on, and none can
+// name a file or a command.
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
-import { exportDemo, folderName } from './export.mjs';
+import { envNames, exportDemo, folderName } from './export.mjs';
 import { FEATURES, SETTINGS, defaults, dress, holdForKey } from './kit.mjs';
-import { panelsPage } from './panels-page.mjs';
 import { recordPage } from './record-page.mjs';
 import { runStep, sameTarget, stepLabel } from './steps.mjs';
 
@@ -19,6 +24,7 @@ import { runStep, sameTarget, stepLabel } from './steps.mjs';
 // (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
 const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'];
 const KINDS = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];
+const ENV = ['DEMO_USERNAME', 'DEMO_PASSWORD'];
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
 
@@ -32,82 +38,42 @@ export function wholeAddress(typed) {
 }
 
 export class Stage {
-    // url:      the address to open first, if any
-    // out:      the folder exports are written under
-    // channel:  the browser to use (chrome, msedge, or chromium for Playwright's own)
-    // headless: no window, for tests
-    constructor({ url = '', out = path.join(os.homedir(), 'Playwright Stage'), channel = '', headless = false } = {}) {
-        this.first = wholeAddress(url);
+    // host: the window around the stage (see the top of this file)
+    // out:  the folder exports are written under
+    constructor({ host, out = path.join(os.homedir(), 'Playwright Stage') }) {
+        this.host = host;
+        this.page = host.page;
         this.out = out;
-        this.channel = channel;
-        this.headless = headless;
 
         this.mode = 'idle';        // idle, recording or playing
         this.name = 'My demo';
         this.url = '';             // where the demo starts
+        this.address = '';         // where the stage is now
         this.stages = [];          // { id, name, thumb, steps }
         this.tail = [];            // the steps since the last stage
         this.options = defaults();
-        this.ui = { tab: 'look', hidden: false };
         this.say = '';             // one line for the foot of the right panel
         this.exported = '';        // the folder last exported to
         this.at = null;            // where a preview has got to: { stage, step, waiting }
-        this.secrets = new Map();  // step id -> password typed while recording; never saved or shown
+        this.typed = new Map();    // step id -> user name or password typed while recording; never saved or shown
         this.nextId = 1;
-        this.closed = new Promise((done) => { this.whenClosed = done; });
     }
 
-    // ----------------------------------------------------------------------------------
-    // Opening and closing.
-    // ----------------------------------------------------------------------------------
-    async open() {
-        // A new, empty profile each time: the stage starts signed out and remembering
-        // nothing, exactly as the exported demo will.
-        this.profile = await mkdtemp(path.join(os.tmpdir(), 'playwright-stage-'));
-        const launch = (channel) => chromium.launchPersistentContext(this.profile, {
-            channel: channel === 'chromium' ? undefined : channel,
-            headless: this.headless,
-            viewport: this.headless ? { width: 1280, height: 800 } : null,
-            bypassCSP: true,   // lets the panels be drawn on sites that allow no outside styles
-            args: this.headless ? [] : ['--app=about:blank', '--window-size=1440,900'],
-            ignoreDefaultArgs: ['--enable-automation'],
-        });
-        // A browser already on the computer first, so nothing need be downloaded.
-        const tries = this.channel ? [this.channel] : ['chrome', 'msedge', 'chromium'];
-        let failure = null;
-        for (const channel of tries) {
-            try {
-                this.context = await launch(channel);
-                break;
-            } catch (error) {
-                failure = error;
-            }
-        }
-        if (!this.context) throw new Error(`No browser could be opened (tried ${tries.join(', ')}). ${failure.message.split('\n')[0]}`);
-
-        this.page = this.context.pages()[0] || await this.context.newPage();
-        await this.context.exposeBinding('__stageSend', (source, message) => this.#fromPanel(source, message));
-        await this.context.exposeBinding('__stageSaw', (source, event) => this.#saw(source, event));
-        // The panels first, so that their keys (Insert) are taken before the recorder sees them.
-        await this.context.addInitScript(panelsPage, '__stageSend');
-        await this.context.addInitScript(recordPage, '__stageSaw');
-        this.page.on('close', () => this.close());
-
-        if (this.first) {
-            await this.#openAddress(this.first);
-        } else {
-            this.ui.tab = 'demo';
-            await this.page.goto('about:blank');
-        }
-    }
-
-    async close() {
-        if (this.closing) return;
+    // The window is going: stop whatever is under way and draw nothing more.
+    close() {
         this.closing = true;
         this.stopped = true;
-        await this.context?.close().catch(() => {});
-        await rm(this.profile, { recursive: true, force: true }).catch(() => {});
-        this.whenClosed();
+    }
+
+    // Start watching the page: the recorder is put into every page it shows from now on.
+    async attach() {
+        await this.page.exposeBinding('__stageSaw', (source, event) => this.#saw(source, event));
+        await this.page.addInitScript(recordPage, '__stageSaw');
+        this.page.on('framenavigated', (frame) => {
+            if (frame !== this.page.mainFrame()) return;
+            this.address = frame.url();
+            this.push();
+        });
     }
 
     // ----------------------------------------------------------------------------------
@@ -119,42 +85,39 @@ export class Stage {
             mode: this.mode,
             name: this.name,
             url: this.url,
+            address: this.address === 'about:blank' ? '' : this.address,
             exportsTo: this.out,
+            // The sign-in details the demo reads as it runs, and whether this app was given them.
+            env: envNames(this).map((name) => ({ name, set: Boolean(process.env[name]) })),
             stages: this.stages.map((s) => ({ id: s.id, name: s.name, thumb: s.thumb, steps: shown(s.steps) })),
             tail: shown(this.tail),
             at: this.at,
             features: FEATURES.map((f) => ({ ...f, on: this.options.features[f.id] })),
             settings: SETTINGS.map((s) => ({ ...s, value: this.options.settings[s.key] })),
-            tab: this.ui.tab,
-            hidden: this.ui.hidden,
             say: this.say,
             exported: Boolean(this.exported),
         };
     }
 
-    async push() {
-        if (this.closing) return;
-        await this.page.evaluate((view) => window.__stageUI && window.__stageUI.render(view), this.view()).catch(() => {});
+    push() {
+        if (!this.closing) this.host.show(this.view());
     }
 
     // ----------------------------------------------------------------------------------
-    // What the panels ask for. Only the stage's own page may ask.
+    // What the panels ask for.
     // ----------------------------------------------------------------------------------
-    async #fromPanel(source, message) {
-        if (source.page !== this.page || source.frame !== this.page.mainFrame()) return;
-        if (!message || typeof message !== 'object') return;
-        await this.handle(message);
-    }
-
     async handle(message) {
         const playing = this.mode === 'playing';
         const stage = this.stages.find((s) => s.id === message.id);
         switch (message.type) {
             case 'hello':
                 break;
-            case 'ui':
-                if (['look', 'pace', 'run', 'demo'].includes(message.tab)) this.ui.tab = message.tab;
-                if (typeof message.hidden === 'boolean') this.ui.hidden = message.hidden;
+            case 'back': case 'forward': case 'reload':
+                if (!playing && this.url) return this.#browse(message.type);
+                break;
+            case 'advance':
+                // Right Arrow pressed in a panel while a preview waits: pass it to the stage.
+                if (playing) return this.#pressMoveOn();
                 break;
             case 'record':
                 if (!playing && this.url) this.mode = this.mode === 'recording' ? 'idle' : 'recording';
@@ -190,7 +153,7 @@ export class Stage {
                 if (!playing) {
                     this.stages = [];
                     this.tail = [];
-                    this.secrets.clear();
+                    this.typed.clear();
                     this.exported = '';
                     this.say = '';
                 }
@@ -210,12 +173,12 @@ export class Stage {
                 if (!playing) return this.export();
                 break;
             case 'reveal':
-                this.#reveal();
+                if (this.exported) this.host.reveal(this.exported);
                 return;
             default:
                 return;
         }
-        await this.push();
+        this.push();
     }
 
     // Change one of the numbers, keeping it within its bounds.
@@ -238,17 +201,24 @@ export class Stage {
             this.tail.push({ id: this.nextId++, do: 'goto', url });
         }
         this.say = '';
+        this.push();
         await this.page.goto(url).catch((error) => {
             this.say = `Could not open ${url}: ${error.message.split('\n')[0]}`;
         });
-        await this.push();
+        this.push();
     }
 
-    // Open the exported folder in the computer's file manager.
-    #reveal() {
-        if (!this.exported) return;
-        const opener = { win32: 'explorer', darwin: 'open' }[process.platform] || 'xdg-open';
-        spawn(opener, [this.exported], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    // The buttons of the browser bar. While recording, pressing one is a step.
+    async #browse(way) {
+        if (this.mode === 'recording') this.tail.push({ id: this.nextId++, do: way });
+        const go = { back: () => this.page.goBack(), forward: () => this.page.goForward(), reload: () => this.page.reload() }[way];
+        await go().catch(() => {});
+        this.push();
+    }
+
+    // Press the key that moves a waiting demo on, as if it had been pressed on the stage.
+    #pressMoveOn() {
+        return this.page.evaluate((key) => window.dispatchEvent(new KeyboardEvent('keydown', { key })), this.options.settings.keys[0]).catch(() => {});
     }
 
     // ----------------------------------------------------------------------------------
@@ -274,13 +244,14 @@ export class Stage {
         const same = last && sameTarget(last.target, target);
 
         if (event.do === 'fill') {
-            step.secret = Boolean(event.secret);
-            step.text = step.secret ? '' : short(event.text, 5000);
+            // A user name or a password is kept out of the recording: only which variable it is.
+            if (ENV.includes(event.env)) step.env = event.env;
+            step.text = step.env ? '' : short(event.text, 5000);
             // The click that put the caret in the field, and the typing so far, are replaced.
             if (same && (last.do === 'fill' || last.do === 'click')) {
-                this.secrets.delete(this.tail.pop().id);
+                this.typed.delete(this.tail.pop().id);
             }
-            if (step.secret) this.secrets.set(step.id, short(event.text, 500));
+            if (step.env) this.typed.set(step.id, short(event.text, 500));
         } else if (event.do === 'select') {
             step.value = short(event.value, 500);
             if (same && last.do === 'select') this.tail.pop();
@@ -302,17 +273,9 @@ export class Stage {
         const stage = { id: this.nextId++, name: name || `Stage ${this.stages.length + 1}`, thumb: '', steps: this.tail };
         this.stages.push(stage);
         this.tail = [];
-        await this.push();
-        try {
-            const shot = await this.page.screenshot({
-                type: 'jpeg', quality: 60, scale: 'css',
-                style: '#stage-left, #stage-right { visibility: hidden !important; }',   // the screen without the panels
-            });
-            stage.thumb = await this.page.evaluate((jpeg) => window.__stageUI.shrink(jpeg), shot.toString('base64'));
-            await this.push();
-        } catch {
-            // No picture, then: the card shows its number and name.
-        }
+        this.push();
+        stage.thumb = await this.host.picture().catch(() => '');   // no picture, then: the card shows its number and name
+        this.push();
         return stage;
     }
 
@@ -329,16 +292,14 @@ export class Stage {
         this.stopped = false;
         this.say = '';
         this.at = { stage: 0, step: 0, waiting: false };
-        await this.push();
+        this.push();
 
         let undress = async () => {};
         try {
             // Begin as the exported demo begins: nothing remembered, at the first address.
-            await this.context.clearCookies();
-            const cdp = await this.context.newCDPSession(page);
-            await cdp.send('Storage.clearDataForOrigin', { origin: new URL(this.url).origin, storageTypes: 'all' }).catch(() => {});
-            await cdp.detach().catch(() => {});
+            await this.host.clean();
             await page.goto(this.url);
+            this.host.focus();
 
             // Underneath every feature, note when a hand fails to find its target.
             let missed = false;
@@ -353,11 +314,11 @@ export class Stage {
                 for (let j = 0; j < groups[i].length && !this.stopped; j++) {
                     const step = groups[i][j];
                     this.at = { stage: i, step: j, waiting: false };
-                    await this.push();
+                    this.push();
                     missed = false;
                     try {
                         await runStep(page, step, {
-                            secret: this.secrets.get(step.id) || '',
+                            typed: this.typed.get(step.id) || '',
                             hold: (note) => holdForKey(page, keys, `By hand: ${note} · then press →`),
                         });
                         step.state = missed ? 'missed' : 'ok';
@@ -371,7 +332,7 @@ export class Stage {
                 if (this.stopped) break;
                 // Every stage ends waiting for the key, and so does the end of the demo.
                 this.at = { stage: i, step: groups[i].length, waiting: true };
-                await this.push();
+                this.push();
                 await holdForKey(page, keys);
             }
         } catch (error) {
@@ -380,7 +341,7 @@ export class Stage {
             await undress();
             this.mode = 'idle';
             this.at = null;
-            await this.push();
+            this.push();
         }
     }
 
@@ -388,7 +349,7 @@ export class Stage {
     async stop() {
         if (this.mode !== 'playing') return;
         this.stopped = true;
-        await this.page.evaluate((key) => window.dispatchEvent(new KeyboardEvent('keydown', { key })), this.options.settings.keys[0]).catch(() => {});
+        await this.#pressMoveOn();
     }
 
     // ----------------------------------------------------------------------------------
@@ -403,7 +364,7 @@ export class Stage {
         } catch (error) {
             this.say = `Could not save to ${folder}: ${error.message}`;
         }
-        await this.push();
+        this.push();
         return folder;
     }
 }
