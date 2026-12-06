@@ -16,7 +16,6 @@ const ICON = {
     forward: 'M4.4 1.8l-.9.9L6.8 6 3.5 9.3l.9.9L8.6 6z',
     reload: 'M6 1.6a4.4 4.4 0 1 0 4.2 5.7H8.9A3.2 3.2 0 1 1 6 2.8c.9 0 1.7.4 2.2.9L6.6 5.4h3.8V1.6L9.1 2.9A4.4 4.4 0 0 0 6 1.6z',
     tools: 'M4.1 3.1l.8.8L2.8 6l2.1 2.1-.8.8L1.2 6zM7.9 3.1l-.8.8L9.2 6 7.1 8.1l.8.8L10.8 6z',
-    panels: 'M1.5 2.5h9v7h-9zM2.7 3.7v4.6h1.6V3.7zM5.5 3.7v4.6h1V3.7zM7.7 3.7v4.6h1.6V3.7z',
 };
 
 let view = null;         // what the app last told us to draw
@@ -55,7 +54,6 @@ new ResizeObserver(reportBounds).observe($('screen'));
 addEventListener('resize', reportBounds);
 
 for (const way of ['back', 'forward', 'reload', 'devtools']) $(way).onclick = () => send({ type: way });
-$('wide').onclick = () => document.body.classList.toggle('wide');   // the stage alone, or with its panels
 // The address shows where the stage is, except while one is being typed.
 let typingAddress = false;
 $('address').oninput = () => { typingAddress = true; };
@@ -78,7 +76,6 @@ $('add').onclick = () => ask({ add: true });
 // Show the name box, ready to type in.
 function ask(what) {
     if (!view || view.mode === 'playing') return;
-    document.body.classList.remove('wide');
     asking = what;
     const box = $('ask');
     const stage = what.rename ? view.stages.find((s) => s.id === what.rename) : null;

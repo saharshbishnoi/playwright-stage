@@ -58,8 +58,8 @@ without this app or keep with your code: a folder appears under `Playwright Stag
 home folder. Running those files needs Node.js.
 
 On a stage card: Rename, Join (take out the pause, keep the steps) and Remove; click its
-picture to see its steps. In the bar over the stage, the last two buttons open the
-browser's developer tools for your app, and hide the panels to give the stage the whole window.
+picture to see its steps. In the bar over the stage, the last button opens the browser's
+developer tools for your app.
 
 ## Signing in
 

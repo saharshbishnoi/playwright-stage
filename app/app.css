@@ -22,8 +22,6 @@ body {
         radial-gradient(520px 420px at 96% 4%, #f1f3f6 0%, transparent 70%),
         #e3e6ea;
 }
-body.wide { grid-template-columns: minmax(0, 1fr); }
-body.wide .panel { display: none; }
 
 /* The two panels. */
 .panel {
