@@ -68,6 +68,14 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.locator('.card .name', { hasText: 'Add milk' }).waitFor();
         await panels.locator('.thumb img').waitFor();   // the card has a picture of the stage
 
+        // A step is pressed to change it by hand: what it types becomes something else.
+        await panels.locator('.thumb').click();
+        await panels.locator('.card li', { hasText: 'Type “milk”' }).click();
+        await panels.locator('.edit input').nth(1).fill('oat milk');
+        await panels.locator('.edit input').nth(1).press('Enter');
+        await panels.locator('.card li', { hasText: 'Type “oat milk”' }).waitFor();
+        await panels.locator('.thumb').click();
+
         // Preview: it waits at the stage, then at the end, for Right Arrow.
         await panels.locator('#play').click();
         await panels.locator('.card.now .count', { hasText: 'press' }).waitFor({ timeout: 30000 });
@@ -89,19 +97,27 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.locator('#export').click();
         await panels.getByText('Saved to').waitFor();
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
-        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('milk'\);/);
+        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('oat milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
 
-        // Pictures and video: the demo plays once through, and a picture of the stage and a video are written.
+        // Pictures and video: the demo plays once through, and a picture of the stage, a video of
+        // the whole, and a video and a GIF of the stage by itself are written.
         await panels.locator('.tab', { hasText: 'Demo' }).click();
         await panels.getByText('Export pictures and video').click();
-        await panels.getByText('Saved 1 picture and a video').waitFor({ timeout: 60000 });
-        assert.deepEqual(await readdir(path.join(out, 'My demo', 'pictures')), ['01 Add milk.png']);
-        const picture = await readFile(path.join(out, 'My demo', 'pictures', '01 Add milk.png'));
-        assert.equal(picture.subarray(1, 4).toString(), 'PNG');
-        const video = await readFile(path.join(out, 'My demo', 'demo.webm'));
-        assert.ok(video.length > 2000 && video.readUInt32BE(0) === 0x1a45dfa3, 'the video is a WebM file with something in it');
-        assert.ok(video.includes(Buffer.from([0x44, 0x89, 0x88])), 'and it says how long it is');
+        await panels.getByText(/Saved 1 picture, demo\.(mp4|webm), 1 clip and 1 GIF/).waitFor({ timeout: 90000 });
+        const made = path.join(out, 'My demo');
+        assert.deepEqual(await readdir(path.join(made, 'pictures')), ['01 Add milk.png']);
+        assert.equal((await readFile(path.join(made, 'pictures', '01 Add milk.png'))).subarray(1, 4).toString(), 'PNG');
+        const kind = (await readdir(made)).includes('demo.mp4') ? 'mp4' : 'webm';
+        assert.deepEqual((await readdir(path.join(made, 'clips'))).sort(), ['01 Add milk.gif', `01 Add milk.${kind}`]);
+        for (const file of [`demo.${kind}`, path.join('clips', `01 Add milk.${kind}`)]) {
+            const video = await readFile(path.join(made, file));
+            assert.ok(video.length > 2000, `${file} has something in it`);
+            if (kind === 'mp4') assert.equal(video.subarray(4, 8).toString(), 'ftyp', `${file} is an MP4`);
+            else assert.ok(video.readUInt32BE(0) === 0x1a45dfa3 && video.includes(Buffer.from([0x44, 0x89, 0x88])), `${file} is a WebM that says how long it is`);
+        }
+        const gif = await readFile(path.join(made, 'clips', '01 Add milk.gif'));
+        assert.ok(gif.subarray(0, 6).toString() === 'GIF89a' && gif.at(-1) === 0x3b && gif.length > 2000, 'the GIF is complete');
 
         // One press on a common size makes the stage exactly that size, where the screen has room for it.
         const size = panels.locator('.size:not([disabled])').first();

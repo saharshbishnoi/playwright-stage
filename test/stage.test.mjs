@@ -38,9 +38,13 @@ before(async () => {
         // In place of pictures and a film: a note of what was asked for.
         shots: [],
         snap: async (file) => { host.shots.push(path.relative(out, file)); },
-        film: async (file) => {
-            host.shots.push(`film ${path.relative(out, file)}`);
-            return async () => { host.shots.push('cut'); return true; };
+        film: async ({ video, clips, gifs }) => {
+            host.shots.push(`film ${path.relative(out, video)}${clips ? ' +clips' : ''}${gifs ? ' +gifs' : ''}`);
+            let made = 0;
+            return {
+                clip(base) { if (base) { made++; host.shots.push(`clip ${path.relative(out, base)}`); } },
+                stop: async () => { host.shots.push('cut'); return { video: 'demo.mp4', clips: clips ? made : 0, gifs: gifs ? made : 0 }; },
+            };
         },
     };
     stage = new Stage({ host, out });
@@ -179,13 +183,22 @@ test('pictures and a video are made in one run through, with nobody at the keys'
     stage.options.settings.pace = 4;
     await stage.film();   // nothing is pressed: each stage is held a moment, not waited at
     assert.deepEqual(stage.host.shots, [
-        `film ${path.join('Shopping', 'demo.webm')}`,
+        `film ${path.join('Shopping', 'demo')} +clips +gifs`,
+        `clip ${path.join('Shopping', 'clips', '01 Add milk')}`,
         path.join('Shopping', 'pictures', '01 Add milk.png'),
+        `clip ${path.join('Shopping', 'clips', '02 Add eggs')}`,
         path.join('Shopping', 'pictures', '02 Add eggs.png'),
+        `clip ${path.join('Shopping', 'clips', '03 The end')}`,
         path.join('Shopping', 'pictures', '03 The end.png'),
         'cut',
     ]);
-    assert.match(stage.say, /^Saved 3 pictures and a video to /);
+    assert.match(stage.say, /^Saved 3 pictures, demo\.mp4, 3 clips and 3 GIFs to /);
+
+    // Without a video or a GIF of each stage: the pictures and the video of it all.
+    stage.host.shots.length = 0;
+    await stage.film({ clips: false, gifs: false });
+    assert.equal(stage.host.shots[0], `film ${path.join('Shopping', 'demo')}`);
+    assert.match(stage.say, /^Saved 3 pictures and demo\.mp4 to /);
     const steps = [...stage.stages.flatMap((s) => s.steps), ...stage.tail];
     assert.ok(steps.every((step) => step.state === 'ok'), 'every step was played');
     assert.equal(stage.mode, 'idle');
