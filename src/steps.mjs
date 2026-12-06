@@ -6,7 +6,9 @@
 //
 //     { do: 'goto', url }
 //     { do: 'click' | 'dblclick' | 'check' | 'uncheck', target }
-//     { do: 'fill', target, text }            with `secret: true` for a password
+//     { do: 'fill', target, text }            or `env: 'DEMO_PASSWORD'` in place of the text:
+//                                             a user name or password, read when the demo runs
+//     { do: 'back' | 'forward' | 'reload' }   the buttons of the browser bar
 //     { do: 'select', target, value }
 //     { do: 'press', key, target? }           no target means "wherever the keyboard is"
 //     { do: 'handover', note }                something only the presenter can do by hand
@@ -68,11 +70,14 @@ export function stepLabel(step) {
         case 'dblclick': return `Double-click ${targetName(step.target)}`;
         case 'check': return `Tick ${targetName(step.target)}`;
         case 'uncheck': return `Untick ${targetName(step.target)}`;
-        case 'fill': return step.secret ? `Type a password into ${targetName(step.target)}`
+        case 'fill': return step.env ? `Type ${step.env} into ${targetName(step.target)}`
             : `Type “${step.text.length > 18 ? `${step.text.slice(0, 17)}…` : step.text}”`;
         case 'select': return `Choose ${step.value} in ${targetName(step.target)}`;
         case 'press': return `Press ${step.key.replace(/\+/g, ' + ')}`;
         case 'handover': return `By hand: ${step.note}`;
+        case 'back': return 'Go back';
+        case 'forward': return 'Go forward';
+        case 'reload': return 'Reload the page';
         default: return step.do;
     }
 }
@@ -83,28 +88,35 @@ export function stepCode(step) {
     switch (step.do) {
         case 'goto': return `await page.goto(${quote(step.url)});`;
         case 'click': case 'dblclick': case 'check': case 'uncheck': return `await ${on}.${step.do}();`;
-        // A password is never written down: the recording reads it from DEMO_PASSWORD.
-        case 'fill': return step.secret ? `await ${on}.fill(process.env.DEMO_PASSWORD || '');`
+        // A user name or password is never written down: it is read from the environment as the demo runs.
+        case 'fill': return step.env ? `await ${on}.fill(process.env.${step.env} || '');`
             : `await ${on}.fill(${quote(step.text)});`;
         case 'select': return `await ${on}.selectOption(${quote(step.value)});`;
         case 'press': return step.target ? `await ${on}.press(${quote(step.key)});`
             : `await page.keyboard.press(${quote(step.key)});`;
         case 'handover': return `await page.pause();   // by hand: ${step.note}, then press Right Arrow`;
+        case 'back': return 'await page.goBack();';
+        case 'forward': return 'await page.goForward();';
+        case 'reload': return 'await page.reload();';
         default: return `// ${step.do}`;
     }
 }
 
-// Play a step on a page. `secret` is the password typed while recording, if this step has one;
+// Play a step on a page. `typed` is what was typed while recording into a field whose text
+// comes from the environment: it is used only if that variable is not set.
 // `hold` waits for the presenter at a handover.
-export async function runStep(page, step, { secret = '', hold } = {}) {
+export async function runStep(page, step, { typed = '', hold } = {}) {
     const on = step.target ? locate(page, step.target) : null;
     switch (step.do) {
         case 'goto': return page.goto(step.url);
         case 'click': case 'dblclick': case 'check': case 'uncheck': return on[step.do]();
-        case 'fill': return on.fill(step.secret ? secret : step.text);
+        case 'fill': return on.fill(step.env ? (process.env[step.env] ?? typed) : step.text);
         case 'select': return on.selectOption(step.value);
         case 'press': return on ? on.press(step.key) : page.keyboard.press(step.key);
         case 'handover': return hold ? hold(step.note) : undefined;
+        case 'back': return page.goBack();
+        case 'forward': return page.goForward();
+        case 'reload': return page.reload();
         default: return undefined;
     }
 }

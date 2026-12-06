@@ -16,15 +16,25 @@ export function folderName(name) {
 }
 
 // The recording: every step in order, with a pause at the end of each stage.
+// The environment variables a demo reads as it runs: its user name and password.
+export function envNames({ stages, tail }) {
+    return [...new Set([...stages.flatMap((s) => s.steps), ...tail].map((step) => step.env).filter(Boolean))].sort().reverse();
+}
+
 function recording({ name, url, stages, tail }) {
-    const secret = [...stages.flatMap((s) => s.steps), ...tail].some((step) => step.secret);
+    const env = envNames({ stages, tail });
     const lines = [
         `// ${name}: recorded with Playwright Stage.`,
         '// Each `await page.pause();` ends a stage: the demo waits there until you press Right Arrow.',
-        ...(secret ? ['// The password is not written here. Set DEMO_PASSWORD before you run it (see README.md).'] : []),
+        ...(env.length ? [`// ${env.join(' and ')} are not written here: they are read as the demo runs (see README.md).`] : []),
         "import { test } from './demo-helper';",
         '',
         `test(${quote(name)}, async ({ page }) => {`,
+        ...(env.length ? [
+            `    for (const name of [${env.map(quote).join(', ')}]) {`,
+            '        if (!process.env[name]) throw new Error(`Set ${name} before running the demo: see README.md`);',
+            '    }',
+        ] : []),
         `    ${stepCode({ do: 'goto', url })}`,
     ];
     stages.forEach((stage, i) => {
@@ -58,7 +68,7 @@ export default defineConfig({
 
 function readme({ name, stages, tail, options }) {
     const on = (id) => options.features[id];
-    const secret = [...stages.flatMap((s) => s.steps), ...tail].some((step) => step.secret);
+    const env = envNames({ stages, tail });
     const has = FEATURES.filter((f) => on(f.id)).map((f) => `- **${f.name}.** ${f.hint}.`);
     const stageList = stages.map((s, i) => `${i + 1}. ${s.name}`);
     const moveOn = on('arrowKeys')
@@ -85,12 +95,17 @@ $env:DEMO_BROWSER = 'msedge'      # or 'chrome'
 \`\`\`
 
 If PowerShell says that running scripts is disabled, type \`npm.cmd\` and \`npx.cmd\` in place of \`npm\` and \`npx\`.
-${secret ? `
-This demo types a password. It is not saved in these files; give it each time:
+${env.length ? `
+## Signing in
+
+This demo signs in. The user name and password are not saved in these files: they are read
+from the environment each time the demo runs, so set them first, in the same PowerShell window:
 
 \`\`\`powershell
-$env:DEMO_PASSWORD = 'your password'
+${env.map((name) => `$env:${name} = 'your ${name === 'DEMO_PASSWORD' ? 'password' : 'user name'}'`).join('\n')}
 \`\`\`
+
+On a Mac or Linux: ${env.map((name) => `\`export ${name}='...'\``).join(' and ')}. If one is missing, the demo says so and stops before it starts.
 ` : ''}
 ## Present
 

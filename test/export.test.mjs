@@ -11,8 +11,9 @@ const model = {
     url: 'https://shop.example/',
     stages: [
         { name: 'Sign in', steps: [
-            { do: 'fill', target: { by: 'label', text: 'Email' }, text: "sam.o'neil@example.com" },
-            { do: 'fill', target: { by: 'label', text: 'Password' }, text: '', secret: true },
+            { do: 'fill', target: { by: 'label', text: 'Email' }, text: '', env: 'DEMO_USERNAME' },
+            { do: 'fill', target: { by: 'label', text: 'Note' }, text: "it's Sam" },
+            { do: 'fill', target: { by: 'label', text: 'Password' }, text: '', env: 'DEMO_PASSWORD' },
             { do: 'click', target: { by: 'role', role: 'button', name: 'Sign in' } },
         ] },
         { name: 'Search', steps: [{ do: 'press', key: 'Control+K' }] },
@@ -28,18 +29,21 @@ test('the recording has every step in order and a pause at the end of each stage
     const spec = files['demo.spec.ts'];
     assert.match(spec, /import \{ test \} from '\.\/demo-helper';/);
     assert.match(spec, /test\('Sam\\'s shop', async/);
-    assert.match(spec, /page\.getByLabel\('Email', \{ exact: true \}\)\.fill\('sam\.o\\'neil@example\.com'\);/);
+    assert.match(spec, /page\.getByLabel\('Note', \{ exact: true \}\)\.fill\('it\\'s Sam'\);/);
     assert.match(spec, /getByRole\('button', \{ name: 'Sign in', exact: true \}\)\.click\(\);\n    await page\.pause\(\);/);
     assert.match(spec, /\/\/ Stage 2: Search\n    await page\.keyboard\.press\('Control\+K'\);/);
     assert.match(spec, /page\.locator\('#basket > a'\)\.click\(\);\n    await page\.pause\(\);\n\}\);/);
     assert.equal(spec.match(/^    await page\.pause\(\);$/gm).length, 3);
 });
 
-test('a password is asked for when run, never written down', () => {
+test('the user name and password are read from the environment when the demo runs', () => {
     const files = demoFiles(model);
-    assert.match(files['demo.spec.ts'], /fill\(process\.env\.DEMO_PASSWORD \|\| ''\);/);
-    assert.match(files['README.md'], /\$env:DEMO_PASSWORD/);
-    assert.equal(stepLabel(model.stages[0].steps[1]), 'Type a password into Password');
+    const spec = files['demo.spec.ts'];
+    assert.match(spec, /getByLabel\('Email', \{ exact: true \}\)\.fill\(process\.env\.DEMO_USERNAME \|\| ''\);/);
+    assert.match(spec, /getByLabel\('Password', \{ exact: true \}\)\.fill\(process\.env\.DEMO_PASSWORD \|\| ''\);/);
+    assert.match(spec, /for \(const name of \['DEMO_USERNAME', 'DEMO_PASSWORD'\]\)/, 'a missing one is reported before the demo starts');
+    assert.match(files['README.md'], /\$env:DEMO_USERNAME = 'your user name'\n\$env:DEMO_PASSWORD = 'your password'/);
+    assert.equal(stepLabel(model.stages[0].steps[2]), 'Type DEMO_PASSWORD into Password');
 });
 
 test('the export asks for one pinned package and nothing else', () => {

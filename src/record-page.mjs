@@ -23,6 +23,23 @@ export function recordPage(bindingName) {
         || (el.matches('input') && TYPED.includes((el.getAttribute('type') || '').toLowerCase()));
     const isTextBox = (el) => (isField(el) && !el.matches('select')) || el.isContentEditable;
 
+    // Sign-in fields. What is typed into them is not part of the recording: the demo reads
+    // it from DEMO_USERNAME and DEMO_PASSWORD each time it runs.
+    function envOf(el) {
+        if (!el.matches('input')) return '';
+        const type = (el.getAttribute('type') || 'text').toLowerCase();
+        if (type === 'password') return 'DEMO_PASSWORD';
+        if (!['text', 'email', 'tel'].includes(type)) return '';
+        if (/\busername\b/.test(el.autocomplete || '')) return 'DEMO_USERNAME';
+        // The first field of a form that also asks for a password is the user name.
+        if (el.form && el.form.querySelector('input[type="password"]')) {
+            const first = el.form.querySelector('input[type="text"], input[type="email"], input[type="tel"], input:not([type])');
+            if (first === el) return 'DEMO_USERNAME';
+        }
+        // Sign-in spread over two pages: the user name is asked for on its own.
+        return /^(user(name)?|login|userid|user_id|identifier)$/i.test(el.name || el.id || '') ? 'DEMO_USERNAME' : '';
+    }
+
     // The role a thing plays, where it is one Playwright can ask for by name.
     function roleOf(el) {
         const given = el.getAttribute('role');
@@ -135,9 +152,8 @@ export function recordPage(bindingName) {
         if (el.matches('select')) {
             tell({ do: 'select', target: targetOf(el), value: el.value });
         } else if (isTextBox(el)) {
-            const secret = el.matches('input[type="password"]');
             const text = el.isContentEditable ? el.innerText : el.value;
-            tell({ do: 'fill', target: targetOf(el), text, secret });
+            tell({ do: 'fill', target: targetOf(el), text, env: envOf(el) });
         }
     }, true);
 
