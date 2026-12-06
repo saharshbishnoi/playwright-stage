@@ -35,6 +35,13 @@ before(async () => {
         // In place of the computer's file windows: one remembered text.
         save: async (text) => { host.file = text; return 'kept.stage.json'; },
         open: async () => host.file || '',
+        // In place of pictures and a film: a note of what was asked for.
+        shots: [],
+        snap: async (file) => { host.shots.push(path.relative(out, file)); },
+        film: async (file) => {
+            host.shots.push(`film ${path.relative(out, file)}`);
+            return async () => { host.shots.push('cut'); return true; };
+        },
     };
     stage = new Stage({ host, out });
     await stage.attach();
@@ -167,6 +174,23 @@ test('with Instant switched on, the preview plays through with nobody at the key
     assert.equal(await page.locator('[data-demo]').count(), 0, 'nothing of the preview is left on the page');
 });
 
+test('pictures and a video are made in one run through, with nobody at the keys', async () => {
+    await stage.handle({ type: 'name', name: 'Shopping' });
+    stage.options.settings.pace = 4;
+    await stage.film();   // nothing is pressed: each stage is held a moment, not waited at
+    assert.deepEqual(stage.host.shots, [
+        `film ${path.join('Shopping', 'demo.webm')}`,
+        path.join('Shopping', 'pictures', '01 Add milk.png'),
+        path.join('Shopping', 'pictures', '02 Add eggs.png'),
+        path.join('Shopping', 'pictures', '03 The end.png'),
+        'cut',
+    ]);
+    assert.match(stage.say, /^Saved 3 pictures and a video to /);
+    const steps = [...stage.stages.flatMap((s) => s.steps), ...stage.tail];
+    assert.ok(steps.every((step) => step.state === 'ok'), 'every step was played');
+    assert.equal(stage.mode, 'idle');
+});
+
 test('the export has only what was chosen, and nothing that was typed to sign in', async () => {
     await stage.handle({ type: 'name', name: 'Shopping' });
     const folder = await stage.export();
@@ -177,7 +201,8 @@ test('the export has only what was chosen, and nothing that was typed to sign in
     const helper = await readFile(path.join(folder, 'demo-helper.ts'), 'utf8');
     assert.doesNotMatch(helper, /keyBadges/, 'key badges were switched off');
     assert.match(helper, /async function smoothScroll\(/);
-    for (const file of await readdir(folder)) {
+    const written = (await readdir(folder, { withFileTypes: true })).filter((one) => one.isFile()).map((one) => one.name);   // not the folder of pictures
+    for (const file of written) {
         assert.doesNotMatch(await readFile(path.join(folder, file), 'utf8'), /typed-secret|typed@example/, `${file} holds no sign-in details`);
     }
 });

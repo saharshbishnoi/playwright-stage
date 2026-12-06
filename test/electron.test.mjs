@@ -8,7 +8,7 @@
 //     STAGE_APP="dist/Playwright Stage-Linux-x64/playwright-stage" npm test
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -91,6 +91,17 @@ test('record, name a stage with Insert, preview and export, in the real window',
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
         assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
+
+        // Pictures and video: the demo plays once through, and a picture of the stage and a video are written.
+        await panels.locator('.tab', { hasText: 'Demo' }).click();
+        await panels.getByText('Export pictures and video').click();
+        await panels.getByText('Saved 1 picture and a video').waitFor({ timeout: 60000 });
+        assert.deepEqual(await readdir(path.join(out, 'My demo', 'pictures')), ['01 Add milk.png']);
+        const picture = await readFile(path.join(out, 'My demo', 'pictures', '01 Add milk.png'));
+        assert.equal(picture.subarray(1, 4).toString(), 'PNG');
+        const video = await readFile(path.join(out, 'My demo', 'demo.webm'));
+        assert.ok(video.length > 2000 && video.readUInt32BE(0) === 0x1a45dfa3, 'the video is a WebM file with something in it');
+        assert.ok(video.includes(Buffer.from([0x44, 0x89, 0x88])), 'and it says how long it is');
 
         // One press on a common size makes the stage exactly that size, where the screen has room for it.
         const size = panels.locator('.size:not([disabled])').first();
