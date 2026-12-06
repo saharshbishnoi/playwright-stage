@@ -152,9 +152,13 @@ async function pointer(page, s) {
 
         const pointer = document.createElement('div');
         pointer.setAttribute('data-demo', 'pointer');
+        const gliding = `transform ${glide}s cubic-bezier(.2,.8,.2,1)`;
         pointer.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;width:34px;height:34px;' +
-            'margin:-4px 0 0 -6px;pointer-events:none;transform:translate(40px,40px);' +
-            `transition:transform ${glide}s cubic-bezier(.2,.8,.2,1)`;
+            `margin:-4px 0 0 -6px;pointer-events:none;transform:translate(40px,40px);transition:${gliding}`;
+        // A page shown inside the page (a frame) has a pointer of its own, which waits out
+        // of sight until the mouse comes in. Only one pointer shows at a time.
+        const inside = window !== window.top;
+        if (inside) pointer.style.opacity = '0';
 
         // The arrow itself: the glass, then its edges drawn on top.
         const arrow = document.createElement('div');
@@ -192,7 +196,22 @@ async function pointer(page, s) {
         if (document.documentElement) add(); else addEventListener('DOMContentLoaded', add);
 
         addEventListener('mousemove', (e) => {
+            if (pointer.style.opacity === '0') {
+                // Coming in from another page: appear at the spot, not glide from where it last was.
+                pointer.style.transition = 'none';
+                pointer.style.transform = `translate(${e.clientX}px,${e.clientY}px)`;
+                pointer.getBoundingClientRect();
+                pointer.style.transition = gliding;
+                pointer.style.opacity = '1';
+            }
             pointer.style.transform = `translate(${e.clientX}px,${e.clientY}px)`;
+        }, true);
+        // The mouse has gone into a frame, or out of this one: this pointer steps aside.
+        addEventListener('mouseover', (e) => {
+            if (e.target instanceof HTMLIFrameElement) pointer.style.opacity = '0';
+        }, true);
+        addEventListener('mouseout', (e) => {
+            if (inside && !e.relatedTarget) pointer.style.opacity = '0';
         }, true);
     }, s.instant ? 0 : s.glide / s.speed);
 }
@@ -384,6 +403,7 @@ const ORDER = Object.keys(RUN);
 // The page-side wrapper the app uses while previewing: it notes every listener a feature
 // adds, so that the preview can be taken off the page again without reloading it.
 function collect(feature, arg) {
+    if (window.frameElement && window.frameElement.hasAttribute('data-stage')) return;   // not inside the panels
     const added = (window.__stagePreview = window.__stagePreview || []);
     const real = window.addEventListener;
     window.addEventListener = function (type, fn, how) {
