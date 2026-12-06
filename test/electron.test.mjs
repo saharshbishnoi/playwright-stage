@@ -104,7 +104,8 @@ test('record, name a stage with Insert, preview and export, in the real window',
         // the whole, and a video and a GIF of the stage by itself are written.
         await panels.locator('.tab', { hasText: 'Demo' }).click();
         await panels.getByText('Export pictures and video').click();
-        await panels.getByText(/Saved 1 picture, demo\.(mp4|webm), 1 clip and 1 GIF/).waitFor({ timeout: 90000 });
+        await panels.getByText(/Saved \d+ picture/).waitFor({ timeout: 90000 });
+        assert.match(await panels.locator('#say').innerText(), /^Saved 1 picture, demo\.(mp4|webm), 1 clip and 1 GIF to /);
         const made = path.join(out, 'My demo');
         assert.deepEqual(await readdir(path.join(made, 'pictures')), ['01 Add milk.png']);
         assert.equal((await readFile(path.join(made, 'pictures', '01 Add milk.png'))).subarray(1, 4).toString(), 'PNG');
