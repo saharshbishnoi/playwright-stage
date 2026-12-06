@@ -3,9 +3,10 @@
 Record a web app demo as named stages, preview it, and export a folder that plays it with
 plain Playwright while you talk.
 
-One window. Your site is the stage, in the middle. Two glass panels float over it:
+One window. Your web app is at **centre stage**, in a browser view of its own with an
+address bar, back, forward and reload. A glass panel floats on either side:
 
-- **Left: stages**, like slides. Use the site as you would in the demo; press **Insert**
+- **Left: stages**, like slides. Use the app as you would in the demo; press **Insert**
   whenever the screen is worth talking about, type a name, press Enter.
 - **Right: options**, in tabs (Look, Pace, Run, Demo), and **Export demo**.
 
@@ -18,19 +19,19 @@ npm install
 npm start
 ```
 
-It opens in Chrome if you have it, otherwise Edge, so on Windows there is nothing more to
-download. To open your app straight away: `npm start -- https://your-app.example`.
+The first start fetches Electron, the program that shows the window (about 100 MB, once).
+To open your app straight away: `npm start -- https://your-app.example`.
 
 If PowerShell says that running scripts is disabled, type `npm.cmd` in place of `npm`.
 On a Mac or Linux the two commands are the same, in Terminal.
 
-To start it like any other app, run `npm run app:install` once. It adds Playwright Stage to
-the Start menu (Windows), the applications menu (Linux) or `~/Applications` (Mac);
-`npm run app:remove` takes it away again.
+To start it like any other app, with no terminal, run `npm run app:install` once after the
+first start. It adds Playwright Stage to the Start menu (Windows), the applications menu
+(Linux) or `~/Applications` (Mac); `npm run app:remove` takes it away again.
 
 ## Use it
 
-1. **Open your app.** Type its address in the Demo tab and press Enter. Recording starts.
+1. **Open your app.** Type its address in the bar over the stage and press Enter. Recording starts.
 2. **Do the demo by hand.** Clicks, typing and shortcuts are noted under "Not yet a stage".
 3. **Press Insert at each talking point** and name it. The steps so far become a stage, with
    a picture of the screen on its card. (No Insert key: Alt + S, or the Add stage button.)
@@ -39,8 +40,29 @@ the Start menu (Windows), the applications menu (Linux) or `~/Applications` (Mac
    target gets a red dot.
 5. **Press Export demo.** A folder appears under `Playwright Stage` in your home folder.
 
-On a stage card: Rename, Join (take out the pause, keep the steps) and Remove. The small
-bar at the top right of either panel hides both; the green dot brings them back.
+On a stage card: Rename, Join (take out the pause, keep the steps) and Remove; click its
+picture to see its steps. In the bar over the stage, the last two buttons open the
+browser's developer tools for your app, and hide the panels to give the stage the whole window.
+
+## Signing in
+
+What you type into a user name or password field is **not** recorded. The step is saved as
+"type `DEMO_USERNAME`" or "type `DEMO_PASSWORD`", and the value is read from the
+environment each time the demo runs, in the preview and in the export alike:
+
+```powershell
+$env:DEMO_USERNAME = 'sam@example.com'
+$env:DEMO_PASSWORD = 'your password'
+npm start
+```
+
+If they are not set when you start the app, the preview types what you typed while
+recording, which is kept in memory only and gone when the app closes. The exported demo has
+no such memory: it checks both are set and says so before it starts if one is missing.
+The Demo tab shows which of the two the demo reads and whether they are set.
+
+A field counts as the user name if the page marks it so, or if it is the first field of a
+form that also asks for a password.
 
 ## What is exported
 
@@ -75,8 +97,6 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
 
 - **The stage starts clean**, signed out and remembering nothing, each time the app opens
   and each time you press Play, because that is how the exported demo starts.
-- **Passwords are never saved.** What you type into a password field is kept in memory for
-  previews only. The export reads it from `DEMO_PASSWORD` when it runs.
 - **Things are found by their words** (the button named "Add", the field labelled "Email"),
   and by position only when there are no words. If the wording or the data changes, record
   that part again or change the line in `demo.spec.ts`.
@@ -84,25 +104,36 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
   handover: the demo waits while you choose, then you press Right Arrow.
 - **Not recorded:** dragging, hovering, and what happens inside a page shown within the
   page (a frame). Add those lines by hand, or with `npx playwright codegen`.
-- **Pop-up windows** the site opens are not part of the recording.
+- **Links that open a new window** open on the stage instead.
+- **The site cannot use** the camera, microphone, location or notifications on the stage.
 
 ## How it is made
 
-One dependency, pinned: Playwright. No framework, no fonts or libraries fetched, and
-`.npmrc` stops packages running their own scripts on install.
+Two dependencies, both pinned: Playwright, which drives the site, and Electron, which shows
+the window. No framework, no fonts or libraries fetched, and `.npmrc` stops packages
+running their own scripts on install (which is why Electron is fetched on first start, by
+its own installer, checked against its published checksums).
 
 | File | What it does |
 |---|---|
 | `src/kit.mjs` | Every feature as one small function. The preview runs them; export copies the chosen ones into `demo-helper.ts`, comments and all |
 | `src/steps.mjs` | A recorded step, as a label, as a line of code and as an action |
 | `src/record-page.mjs` | Runs in the page; watches what you do and names each target |
-| `src/panels-page.mjs` | Runs in the page; draws the two panels, each in a frame of its own |
-| `src/stage.mjs` | The app: the window, the recording, the preview |
+| `src/stage.mjs` | What the app knows and does: the recording, the preview, the messages from the panels |
+| `electron/main.mjs` | The window: the stage view, the link to Playwright, the Insert key |
+| `electron/preload.cjs` | The only bridge between the panels' page and the app: send a message, be told what to draw |
+| `app/` | The panels and the browser bar: one page, one stylesheet, one script |
 | `src/export.mjs` | Writes the exported folder |
 
-The panels are drawn inside the page you are recording, so that any site can be the stage.
-What they send to the app is checked, and can only change the recording and its options:
-no message can name a file or a command, and exports go to one fixed folder.
+The site on the stage and the app are kept apart. The site runs sandboxed in a view with
+no access to the app and a memory of its own; the panels are a local page that may load
+only its own files. What the panels send is checked, and can only change the recording and
+its options: no message can name a file or a command, and exports go to one fixed folder.
 
-`npm test` runs the tests. The app tests need a browser: `STAGE_BROWSER=chrome npm test`,
-or in PowerShell `$env:STAGE_BROWSER = 'msedge'; npm test`.
+Playwright reaches the stage through the browser's debugging port. It is open on this
+computer only, on a number chosen afresh each start, and closes with the app; while the app
+is open, other programs on this computer could connect to it, as with any browser run for
+testing.
+
+`npm test` runs the tests. They need a browser (`$env:STAGE_BROWSER = 'msedge'; npm test`
+names one), and the test of the real window is skipped where there is no screen.
