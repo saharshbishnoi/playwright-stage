@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const ICON = {
     record: 'M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z',
     play: 'M3 1.6v8.8l7.2-4.4z',
+    playOne: 'M1.2 1.8h9.6v8.4H1.2zM2.4 3v6h7.2V3zM4.7 4.1v3.8L8 6z',
     stop: 'M2.5 2.5h7v7h-7z',
     present: 'M1.5 2.2h9v6.4h-9zM2.7 3.4v4h6.6v-4zM4 9.4h4v1.1H4z',
     add: 'M5.4 2h1.2v3.4H10v1.2H6.6V10H5.4V6.6H2V5.4h3.4z',
@@ -32,7 +33,8 @@ const drag = (on) => {
     dragging = on;
     setTimeout(() => document.body.classList.toggle('dragging', dragging));
 };
-let picked = null;       // the stage picked with the right mouse button, for Play to play alone
+let picked = null;       // the stage picked (with the right mouse button, or by playing it), for the button that plays one stage
+let pressed = null;      // a press on a stage's picture, held a moment in case it is the first of two
 let wantClips = true;    // with pictures and video: a video of each stage by itself
 let wantGifs = true;     // and a GIF of each
 let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
@@ -101,7 +103,8 @@ $('address').onkeydown = (e) => {
 // The left panel: stages.
 // --------------------------------------------------------------------------------------
 $('record').onclick = () => send({ type: 'record' });
-$('play').onclick = () => send({ type: 'play', id: picked || undefined });   // the picked stage alone, or the whole demo
+$('play').onclick = () => send({ type: 'play' });                          // the whole demo, from the start
+$('play-one').onclick = () => { if (picked) send({ type: 'play', id: picked }); };   // the picked stage alone, from where the site is
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
@@ -274,14 +277,14 @@ function drawLeft() {
     $('record').title = view.mode === 'recording' ? 'Recording: press to pause' : 'Record';
     $('record').disabled = playing || !view.url;
     $('play').disabled = playing || !view.url;
-    // A stage picked with the right mouse button is the one Play plays, alone.
+    // The picked stage is the one the second button plays, alone and from where the site is.
     const alone = view.stages.find((stage) => stage.id === picked);
     if (!alone) picked = null;
-    $('play').title = alone
-        ? `Play "${alone.name}" alone (right-click it again to play the whole demo)`
-        : 'Play the demo on the stage (right-click a stage to play it alone)';
-    $('play').setAttribute('aria-label', $('play').title);
-    $('play').classList.toggle('one', Boolean(alone));
+    $('play-one').disabled = playing || !alone;
+    $('play-one').title = alone
+        ? `Play "${alone.name}" alone, from where the site is now`
+        : 'Play one stage alone: right-click a stage to pick it, or double-click its picture to play it';
+    $('play-one').setAttribute('aria-label', $('play-one').title);
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
@@ -310,8 +313,13 @@ function drawLeft() {
             thumb.appendChild(img);
         }
         thumb.appendChild(make('span', 'n', String(i + 1)));
-        thumb.title = 'Press to show or hide the steps, drag to move this stage';
-        thumb.onclick = () => { if (open.has(stage.id)) open.delete(stage.id); else open.add(stage.id); drawLeft(); };
+        thumb.title = 'Press to show or hide the steps, double-click to play this stage alone, drag to move it';
+        thumb.dataset.stage = stage.id;
+        // One press shows or hides the steps, a moment later: two presses play the stage instead.
+        thumb.onclick = () => {
+            clearTimeout(pressed);
+            pressed = setTimeout(() => { if (open.has(stage.id)) open.delete(stage.id); else open.add(stage.id); drawLeft(); }, 240);
+        };
         if (!playing) {
             // Dragged by its picture, a stage goes before the stage it is dropped on (or
             // last, dropped below them all). A step dropped on a stage goes to its end.
@@ -384,6 +392,18 @@ function drawLeft() {
     }
     if (!playing) list.scrollTop = scrolled;
 }
+// A double-click on a stage's picture plays that stage alone, and picks it, so the button
+// that plays one stage plays it again. (Listened for here, on the list: the picture itself
+// may have been drawn afresh between the two presses.)
+$('list').addEventListener('dblclick', (e) => {
+    const thumb = e.target instanceof Element && e.target.closest('.thumb');
+    const id = thumb && Number(thumb.dataset.stage);
+    if (!id || !view || view.mode === 'playing') return;
+    clearTimeout(pressed);
+    picked = id;
+    send({ type: 'play', id });
+    drawLeft();
+});
 // A stage dropped below all the stages goes last.
 dropHere($('list'), STAGE, (id) => send({ type: 'move', id, before: null }));
 
