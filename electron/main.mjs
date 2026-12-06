@@ -7,7 +7,7 @@
 // time, and closes with the app.
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,28 @@ const readEnv = envFile(envIn ? [envIn] : [path.resolve('.env'), path.join(kept,
 // the stage starts signed out and remembering nothing, exactly as the exported demo will.
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'playwright-stage-'));
 app.setPath('userData', scratch);
+// The browser can still be holding files in that folder at the moment the app goes (on
+// Windows above all), and a file that is held cannot be removed. So removing is tried a
+// few times, and never stops the app with an error: what will not go is left, with a note
+// of which run it belonged to, and is cleared at a later start once that run has ended.
+writeFileSync(path.join(scratch, 'run'), String(process.pid));
+const clear = (folder) => {
+    try {
+        rmSync(folder, { recursive: true, force: true, maxRetries: 4, retryDelay: 80 });
+    } catch { /* still held: a later start clears it */ }
+};
+for (const name of readdirSync(os.tmpdir())) {
+    const folder = path.join(os.tmpdir(), name);
+    if (!name.startsWith('playwright-stage-') || folder === scratch) continue;
+    let ended = false;
+    try {
+        process.kill(Number(readFileSync(path.join(folder, 'run'), 'utf8')), 0);   // fails if there is no such run any more
+    } catch (error) {
+        // With no note of its run, a folder is cleared only once it is a day old.
+        ended = error.code === 'ESRCH' || (error.code === 'ENOENT' && Date.now() - statSync(folder).mtimeMs > 864e5);
+    }
+    if (ended) clear(folder);
+}
 app.commandLine.appendSwitch('remote-debugging-port', '0');   // 0: any free port
 
 let stage = null;
@@ -224,7 +246,8 @@ async function start() {
 }
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => rmSync(scratch, { recursive: true, force: true }));
+app.on('will-quit', () => clear(scratch));
+process.on('exit', () => clear(scratch));   // once more at the very end, when the browser has let go
 // Note: no waiting at the top of this file. Electron holds back "ready" until the file
 // has been read to its end, so the start is asked for here and done when ready comes.
 app.whenReady().then(start).catch((error) => {
