@@ -394,6 +394,7 @@ export class Stage {
         if (this.mode === 'playing' || !this.url || this.closing) return;
         const { page } = this;
         const keys = this.options.settings.keys;
+        const instant = this.options.features.instant;   // as it was when the preview began
         const groups = [...this.stages.map((s) => s.steps), this.tail];
         for (const step of groups.flat()) step.state = '';
         this.mode = 'playing';
@@ -439,6 +440,7 @@ export class Stage {
                     }
                 }
                 if (this.stopped) break;
+                if (instant) continue;   // played instantly, nothing waits
                 // Every stage ends waiting for the key, and so does the end of the demo.
                 this.at = { stage: i, step: groups[i].length, waiting: true };
                 this.push();

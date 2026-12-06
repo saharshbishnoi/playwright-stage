@@ -15,9 +15,10 @@ export const FEATURES = [
     { id: 'pointer', tab: 'look', name: 'Pointer', hint: 'A glass arrow glides to where the mouse goes', on: true },
     { id: 'clickEffect', tab: 'look', name: 'Click effect', hint: 'The arrow dips and a thin ring spreads from the spot', on: true },
     { id: 'keyBadges', tab: 'look', name: 'Key badges', hint: 'Shortcuts such as Ctrl + K show as they are pressed', on: true },
+    { id: 'instant', tab: 'pace', name: 'Instant', hint: 'Everything at once, with no waiting at stages: for working on a recording', on: false },
     { id: 'slowHands', tab: 'pace', name: 'Slow hands', hint: 'Rest on a thing before pressing it, type key by key', on: true },
     { id: 'smoothScroll', tab: 'pace', name: 'Smooth scrolling', hint: 'Scroll to things off screen instead of jumping', on: true },
-    { id: 'fullScreen', tab: 'run', name: 'Full screen', hint: 'No address bar, no tabs, no banner', on: true },
+    { id: 'fullScreen', tab: 'pace', name: 'Full screen', hint: 'No address bar, no tabs, no banner', on: true },
     { id: 'arrowKeys', tab: 'run', name: 'Arrow key stages', hint: 'Wait at each stage for Right Arrow or Page Down', on: true },
     { id: 'failSoftly', tab: 'run', name: 'Fail softly', hint: 'A step that cannot find its target is skipped, not fatal', on: true },
 ];
@@ -45,7 +46,7 @@ export const SETTINGS = [
         note: 'the keys that move the demo on' },
 ];
 
-// Everything on, every number at its usual value.
+// Every feature as it starts (all on, but for playing instantly), every number at its usual value.
 export function defaults() {
     return {
         features: Object.fromEntries(FEATURES.map((f) => [f.id, f.on])),
@@ -420,7 +421,7 @@ function collect(feature, arg) {
 // Dress a page for a preview. Returns `undress()`, which puts everything back.
 // `before(hands)` lets the caller wrap the hands first, underneath every feature.
 export async function dress(page, options, { before } = {}) {
-    const s = { ...options.settings, speed: Number(options.settings.pace) || 1, instant: false };
+    const s = { ...options.settings, speed: Number(options.settings.pace) || 1, instant: Boolean(options.features.instant) };
     const planted = [];
 
     // While dressing, a feature's page script is also run on the page as it is now, and is
@@ -515,7 +516,8 @@ export function helperSource(options, { credit = '' } = {}) {
         '',
         'export const test = base.extend({' + (on('fullScreen') ? FULL_SCREEN : ''),
         '    page: async ({ page, headless }, use) => {',
-        '        const speed = speedOf(headless, FEEL.pace);   // 0 means instant',
+        // With Instant switched on the pace is 0, which is instant, unless DEMO_SPEED says otherwise.
+        `        const speed = speedOf(headless, ${on('instant') ? '0' : 'FEEL.pace'});   // 0 means instant`,
         '        const s = { ...FEEL, speed: speed || 1, instant: speed === 0 };',
         ...(usesHands ? ['        const hands = takeHands(page);'] : []),
         ...calls,
