@@ -1,9 +1,10 @@
 {
     "name": "playwright-stage",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": true,
     "description": "Playwright Stage: record a web app demo as named stages, preview it, and export a ready-to-run Playwright demo.",
     "type": "module",
+    "main": "electron/main.mjs",
     "bin": {
         "playwright-stage": "bin/playwright-stage.mjs"
     },

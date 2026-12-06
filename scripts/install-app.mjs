@@ -12,19 +12,20 @@
 // Nothing is copied: what is added is a small pointer to this folder, so the
 // app is always the code that is here. Move the folder and run this again.
 //
-// The pointer names the Node that ran this script by its full path, because
-// an app started from a menu is not given the terminal's PATH.
+// The pointer names Electron, the program that shows the app's window, by its
+// full path, so no terminal window is involved in starting the app.
 
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const NAME = 'Playwright Stage';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
-const NODE = process.execPath;
-const ENTRY = join(ROOT, 'bin', 'playwright-stage.mjs');
+const fetched = existsSync(join(ROOT, 'node_modules', 'electron', 'path.txt'));
+const ELECTRON = fetched ? createRequire(import.meta.url)('electron') : '';
 const remove = process.argv.includes('--remove');
 
 /** Write a file, making the folders above it. */
@@ -60,7 +61,7 @@ const installers = {
 </plist>
 `);
         write(join(app, 'Contents', 'MacOS', 'playwright-stage'),
-            `#!/bin/sh\ncd ${sh(ROOT)} || exit 1\nexec ${sh(NODE)} ${sh(ENTRY)}\n`, true);
+            `#!/bin/sh\ncd ${sh(ROOT)} || exit 1\nexec ${sh(ELECTRON)} ${sh(ROOT)}\n`, true);
         return `Added ${app}. Open it from Finder, Launchpad or Spotlight.`;
     },
 
@@ -77,9 +78,9 @@ const installers = {
 Type=Application
 Name=${NAME}
 Comment=Record a web app demo as named stages, preview it and export it
-Exec=${quoted(NODE)} ${quoted(ENTRY)}
+Exec=${quoted(ELECTRON)} ${quoted(ROOT)}
 Path=${ROOT}
-Icon=${join(ROOT, 'assets', 'icon.svg')}
+Icon=${join(ROOT, 'assets', 'icon.png')}
 Terminal=false
 Categories=Development;
 StartupWMClass=playwright-stage
@@ -99,11 +100,10 @@ StartupWMClass=playwright-stage
         const made = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', [
             '$shell = New-Object -ComObject WScript.Shell',
             `$link = $shell.CreateShortcut(${ps(link)})`,
-            `$link.TargetPath = ${ps(NODE)}`,
-            `$link.Arguments = ${ps(`"${ENTRY}"`)}`,
+            `$link.TargetPath = ${ps(ELECTRON)}`,
+            `$link.Arguments = ${ps(`"${ROOT}"`)}`,
             `$link.WorkingDirectory = ${ps(ROOT)}`,
             `$link.Description = ${ps('Record, preview and export a web app demo')}`,
-            '$link.WindowStyle = 7',    // start the console window minimised
             '$link.Save()',
         ].join('; ')], { encoding: 'utf8' });
         if (made.status !== 0 || !existsSync(link)) {
@@ -116,8 +116,8 @@ StartupWMClass=playwright-stage
 try {
     const install = installers[process.platform];
     if (!install) throw new Error(`There is no installer for ${process.platform} yet. Start the app with: npm start`);
-    if (!remove && !existsSync(join(ROOT, 'node_modules', 'playwright'))) {
-        throw new Error('Run npm install in this folder first, then run this again.');
+    if (!remove && !fetched) {
+        throw new Error('Start the app once with npm install and npm start, so that Electron is fetched; then run this again.');
     }
     console.log(install());
 } catch (error) {
