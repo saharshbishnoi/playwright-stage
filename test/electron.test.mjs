@@ -26,8 +26,9 @@ test('record, name a stage with Insert, preview and export, in the real window',
     const site = await startSite();
     const out = await mkdtemp(path.join(os.tmpdir(), 'stage-electron-'));
     // As root (in a container) the browser's sandbox cannot start; nowhere else is it turned off.
-    // Projects are kept in a folder of the test's own, never among the real ones.
-    const always = [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, '--projects', path.join(out, 'projects')];
+    // Projects are kept in a folder of the test's own, never among the real ones, and no
+    // sign-in details are read from a file of yours.
+    const always = [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, '--projects', path.join(out, 'projects'), '--env', path.join(out, 'none.env')];
     const launch = (args) => _electron.launch(packaged ? { executablePath: packaged, args } : { args: [root, ...args] });
     let app = await launch([...always, site.url]);
     try {
