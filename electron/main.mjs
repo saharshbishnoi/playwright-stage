@@ -49,13 +49,14 @@ const readEnv = envFile(envIn ? [envIn] : [path.resolve('.env'), path.join(kept,
 
 // Everything the browser keeps goes in a folder made for this run and removed after it:
 // the stage starts signed out and remembering nothing, exactly as the exported demo will.
-const scratch = mkdtempSync(path.join(os.tmpdir(), 'playwright-stage-'));
+// The folder's name has the number of this run in it, so a later start can tell whose it was.
+const scratch = mkdtempSync(path.join(os.tmpdir(), `playwright-stage-${process.pid}-`));
 app.setPath('userData', scratch);
 // The browser can still be holding files in that folder at the moment the app goes (on
-// Windows above all), and a file that is held cannot be removed. So removing is tried a
-// few times, and never stops the app with an error: what will not go is left, with a note
-// of which run it belonged to, and is cleared at a later start once that run has ended.
-writeFileSync(path.join(scratch, 'run'), String(process.pid));
+// Windows above all), and a file that is held cannot be removed; it also writes a few
+// last things there after the folder has been removed. So removing is tried a few times
+// and never stops the app with an error, and what is left behind is cleared at a later
+// start, once the run it belonged to has ended.
 const clear = (folder) => {
     try {
         rmSync(folder, { recursive: true, force: true, maxRetries: 4, retryDelay: 80 });
@@ -64,12 +65,13 @@ const clear = (folder) => {
 for (const name of readdirSync(os.tmpdir())) {
     const folder = path.join(os.tmpdir(), name);
     if (!name.startsWith('playwright-stage-') || folder === scratch) continue;
+    const run = /^playwright-stage-(\d+)-/.exec(name);
     let ended = false;
     try {
-        process.kill(Number(readFileSync(path.join(folder, 'run'), 'utf8')), 0);   // fails if there is no such run any more
+        if (run) process.kill(Number(run[1]), 0);   // fails if there is no such run any more
+        else ended = Date.now() - statSync(folder).mtimeMs > 864e5;   // from before runs were numbered: cleared once a day old
     } catch (error) {
-        // With no note of its run, a folder is cleared only once it is a day old.
-        ended = error.code === 'ESRCH' || (error.code === 'ENOENT' && Date.now() - statSync(folder).mtimeMs > 864e5);
+        ended = error.code === 'ESRCH';
     }
     if (ended) clear(folder);
 }
