@@ -1,10 +1,11 @@
 # The tests, on every push to main and every pull request, on a computer with no screen
-# of its own: the window opens on one made for the purpose.
+# of its own: the window opens on one made for the purpose. A branch named ci/something
+# runs them too, for trying a thing on this computer without touching main.
 name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
 
 permissions:
@@ -41,6 +42,6 @@ jobs:
         shell: bash
         run: |
           node --version
-          said=$(grep -n -E -A 30 '^(not ok|✖)|failing tests' test.log | grep -v -E '^[0-9]+[:-]\s*$' | head -c 6000)
+          said=$(grep -n -E -A 40 'failing tests' test.log | grep -v -E '^[0-9]+[:-]\s*$' | head -c 6000)
           said="${said//'%'/'%25'}"; said="${said//$'\n'/'%0A'}"; said="${said//$'\r'/'%0D'}"
           echo "::error title=Tests that failed::${said:-no failing test was named: see test.log}"
