@@ -11,7 +11,9 @@
 //     host.reveal(folder)  open a folder in the computer's file manager
 //     host.env()           read sign-in details from the .env file again; says which file (see env.mjs)
 //     host.snap(file)      write a picture of the stage, as it is now, to a file
-//     host.film(file)      film the stage into a file, until the function it gives back is called
+//     host.film({ video, clips, gifs })   film the stage, until told to stop. `video` is the file of
+//                          the whole demo, without its ending. It gives back { clip(base), stop() }:
+//                          `clip` says a stage begins, and names its own files; `stop` says what was made
 //
 // The panels only draw the `view` they are sent and send back messages such as
 // { type: 'addStage', name }. Each message is checked before it is acted on, and none can
@@ -320,7 +322,8 @@ export class Stage {
                 if (!playing) return this.export();
                 break;
             case 'film':
-                this.film();   // not waited for: it lasts as long as the demo
+                // Not waited for: it lasts as long as the demo.
+                this.film({ clips: message.clips !== false, gifs: message.gifs !== false });
                 return;
             case 'reveal':
                 if (this.exported) this.host.reveal(this.exported);
@@ -533,8 +536,8 @@ export class Stage {
     // straight through first, plainly and at once, so the site is where that stage begins;
     // then the stage is played as it will be presented, and the preview ends where it ends.
     //
-    // `shots` is for pictures and video (see film): it is called at the end of each stage,
-    // in place of waiting there for the key.
+    // `shots` is for pictures and video (see film): its `begin` is called as each stage
+    // begins and its `end` as each ends, in place of waiting there for the key.
     // ----------------------------------------------------------------------------------
     async play({ only = null, shots = null } = {}) {
         if (this.mode === 'playing' || !this.url || this.closing) return;
@@ -596,10 +599,11 @@ export class Stage {
             });
 
             for (let i = from; i <= to && !this.stopped; i++) {
+                if (shots) await shots.begin(i);
                 for (let j = 0; j < groups[i].length && !this.stopped; j++) await run(i, j);
                 if (this.stopped || only) break;   // a stage played alone ends where it ends
                 if (shots) {
-                    await shots(i);
+                    await shots.end(i);
                     continue;
                 }
                 if (instant) continue;   // played instantly, nothing waits
@@ -740,42 +744,55 @@ export class Stage {
     // Pictures and video: the whole demo played once from the start, as it will be presented
     // but with nobody at the keys. Each stage is held for a moment and a picture of it
     // taken, and the stage is filmed from the first step to the last. They go in the folder
-    // the export goes to: pictures/01 Name.png and so on, and demo.webm.
+    // the export goes to:
+    //
+    //     demo.mp4                  the whole demo (demo.webm where an MP4 cannot be made)
+    //     pictures/01 Name.png      each stage as it ends
+    //     clips/01 Name.mp4, .gif   each stage by itself, as a video and as a GIF, if asked for
     // ----------------------------------------------------------------------------------
-    async film() {
+    async film({ clips = true, gifs = true } = {}) {
         if (this.mode === 'playing' || !this.url || this.closing || !this.host.film) return;
         const folder = path.join(this.out, folderName(this.name));
-        const pictures = path.join(folder, 'pictures');
         const names = [...this.stages.map((s) => s.name), 'The end'];
+        const named = (i) => `${String(i + 1).padStart(2, '0')} ${folderName(names[i])}`;
+        // The end has files of its own only if something happens after the last stage.
+        const own = (i) => i < this.stages.length || this.tail.length > 0 || !this.stages.length;
         // How long a stage is held: half before its picture, for the screen to settle, and half after.
         const beat = this.options.features.instant ? 0 : 1400 / (Number(this.options.settings.pace) || 1);
         let taken = 0;
-        let filmed = false;
+        let made = { video: '', clips: 0, gifs: 0 };
         try {
-            await mkdir(pictures, { recursive: true });
-            // Pictures from the last time would be mixed in with these: they go first.
-            for (const file of await readdir(pictures)) {
-                if (/^\d\d .*\.png$/.test(file)) await rm(path.join(pictures, file), { force: true });
+            // What was made the last time would be mixed in with this: it goes first.
+            const old = { pictures: /^\d\d .*\.png$/, clips: /^\d\d .*\.(mp4|webm|gif)$/, '.': /^demo\.(mp4|webm)$/ };
+            for (const [inside, mine] of Object.entries(old)) {
+                await mkdir(path.join(folder, inside), { recursive: true });
+                for (const file of await readdir(path.join(folder, inside))) {
+                    if (mine.test(file)) await rm(path.join(folder, inside, file), { force: true });
+                }
             }
-            const stop = await this.host.film(path.join(folder, 'demo.webm'));
+            const filming = await this.host.film({ video: path.join(folder, 'demo'), clips, gifs });
             try {
                 await this.play({
-                    shots: async (i) => {
-                        await this.page.waitForTimeout(beat / 2).catch(() => {});
-                        // The end is a picture of its own only if something happens after the last stage.
-                        if (i < this.stages.length || this.tail.length || !this.stages.length) {
-                            await this.host.snap(path.join(pictures, `${String(i + 1).padStart(2, '0')} ${folderName(names[i])}.png`));
-                            taken++;
-                        }
-                        await this.page.waitForTimeout(beat / 2).catch(() => {});
+                    shots: {
+                        begin: (i) => filming.clip(own(i) ? path.join(folder, 'clips', named(i)) : ''),
+                        end: async (i) => {
+                            await this.page.waitForTimeout(beat / 2).catch(() => {});
+                            if (own(i)) {
+                                await this.host.snap(path.join(folder, 'pictures', `${named(i)}.png`));
+                                taken++;
+                            }
+                            await this.page.waitForTimeout(beat / 2).catch(() => {});
+                        },
                     },
                 });
             } finally {
-                filmed = await stop();
+                made = await filming.stop();
             }
             this.exported = folder;
             // What a preview that stopped early had to say comes first.
-            const saved = `Saved ${taken} picture${taken === 1 ? '' : 's'}${filmed ? ' and a video' : ''} to ${folder}`;
+            const count = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+            const all = [count(taken, 'picture'), made.video, count(made.clips, 'clip'), count(made.gifs, 'GIF')].filter(Boolean);
+            const saved = `Saved ${all.slice(0, -1).join(', ')}${all.length > 1 ? ' and ' : ''}${all.at(-1) || 'nothing'} to ${folder}`;
             this.say = this.say.startsWith('Stopped') ? `${this.say} ${saved}` : saved;
         } catch (error) {
             this.say = `Could not save pictures and video to ${folder}: ${error.message.split('\n')[0]}`;
