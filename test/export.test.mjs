@@ -62,3 +62,23 @@ test('names and addresses are made safe and whole', () => {
     assert.equal(stepCode({ do: 'handover', note: 'choose the file plan.pdf' }),
         'await page.pause();   // by hand: choose the file plan.pdf, then press Right Arrow');
 });
+
+test('a random key is made at the start of each run and typed wherever it stands', () => {
+    const order = { kind: 'digits', length: 6, id: 7 };
+    const spec = demoFiles({
+        name: 'Keys', url: 'http://shop.test/', options: defaults(),
+        stages: [{ name: 'Order', steps: [
+            { do: 'fill', target: { by: 'label', text: 'Order' }, text: 'order-{key}', random: order },
+            { do: 'fill', target: { by: 'label', text: 'Email' }, text: '{key}@example.com', random: { kind: 'letters', length: 8, id: 9 } },
+        ] }],
+        tail: [{ do: 'fill', target: { by: 'label', text: 'Find' }, text: '{key}', random: order }],
+    })['demo.spec.ts'];
+    assert.match(spec, /function randomKey\(kind: string, length: number\) \{/);
+    assert.match(spec, /\/\/ A random key: digits only, or small letters and digits\./, 'its comment comes with it');
+    assert.match(spec, /const key1 = randomKey\('digits', 6\);   \/\/ 6 digits\n    const key2 = randomKey\('letters', 8\);/);
+    assert.match(spec, /getByLabel\('Order', \{ exact: true \}\)\.fill\(`order-\$\{key1\}`\);/);
+    assert.match(spec, /getByLabel\('Email', \{ exact: true \}\)\.fill\(`\$\{key2\}@example\.com`\);/);
+    assert.match(spec, /getByLabel\('Find', \{ exact: true \}\)\.fill\(`\$\{key1\}`\);/, 'the same key again, not another');
+    assert.equal(stepLabel({ do: 'fill', target: { by: 'label', text: 'Order' }, text: 'order-{key}', random: order }), 'Type “order-‹6 digits›”');
+    assert.doesNotMatch(demoFiles(model)['demo.spec.ts'], /randomKey/, 'a demo with no key has nothing of keys in it');
+});

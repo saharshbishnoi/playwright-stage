@@ -238,3 +238,56 @@ test('a file that is not a demo, or has things in it that are not steps, does no
     assert.equal(stage.options.settings.rest, 5000);
     assert.deepEqual(stage.options.settings.keys, ['ArrowRight', 'PageDown']);
 });
+
+test('a random key is typed while recording, and a new one each time the demo plays', async () => {
+    await stage.handle({ type: 'clear' });
+    await stage.handle({ type: 'record' });
+    assert.equal(stage.mode, 'recording');
+    await page.goto(site.url);
+
+    // With the keyboard in no field, nothing is recorded and the panel says what to do.
+    await stage.handle({ type: 'key', kind: 'digits', length: 6 });
+    assert.match(stage.say, /Click into a field/);
+    assert.deepEqual(stage.tail, []);
+    assert.equal(stage.view().keyAgain, false);
+
+    await page.getByPlaceholder('What do we need?').click();
+    await page.keyboard.type('box ');
+    await stage.handle({ type: 'key', kind: 'digits', length: 6 });
+    const typed = await page.getByPlaceholder('What do we need?').inputValue();
+    assert.match(typed, /^box [1-9]\d{5}$/, 'the key is typed on the stage, after what was there');
+    await page.getByRole('button', { name: 'Add' }).click();
+    await page.getByPlaceholder('What do we need?').click();
+    await stage.handle({ type: 'key', again: true });
+    assert.equal(await page.getByPlaceholder('What do we need?').inputValue(), typed.slice(4), 'the same key again');
+    await page.getByRole('button', { name: 'Add' }).click();
+    await settle();
+
+    const [first, , again] = stage.tail;
+    assert.deepEqual(kinds(stage.tail), ['fill', 'click', 'fill', 'click']);
+    assert.equal(first.text, 'box {key}');
+    assert.deepEqual({ kind: first.random.kind, length: first.random.length }, { kind: 'digits', length: 6 });
+    assert.equal(again.text, '{key}');
+    assert.equal(again.random.id, first.random.id, 'both steps type the one key');
+    assert.equal(stage.view().tail[0].label, 'Type “box ‹6 digits›”');
+    assert.doesNotMatch(JSON.stringify(stage.saved()), new RegExp(typed.slice(4)), 'the key itself is not kept: each run makes its own');
+    await stage.handle({ type: 'addStage', name: 'Add a box' });
+
+    // Played, the two steps type one new key between them.
+    stage.options.settings.pace = 4;
+    await playThrough();
+    const [box, alone] = await page.locator('li').allInnerTexts();
+    assert.match(alone, /^[1-9]\d{5}$/);
+    assert.equal(box, `box ${alone}`);
+    assert.notEqual(alone, typed.slice(4), 'not the key that was typed while recording');
+
+    // Saved and opened again, the key is still a key; letters and digits are another kind.
+    await stage.load(JSON.stringify(stage.saved()));
+    assert.deepEqual(stage.stages[0].steps[0].random, first.random);
+    await stage.handle({ type: 'record' });
+    await page.getByPlaceholder('What do we need?').click();
+    await stage.handle({ type: 'key', kind: 'letters', length: 99 });
+    assert.match(await page.getByPlaceholder('What do we need?').inputValue(), /^[a-z][a-z0-9]{31}$/, 'never longer than 32');
+    await settle();
+    assert.ok(stage.tail.at(-1).random.id > first.random.id, 'a new key is not taken for one the demo came with');
+});
