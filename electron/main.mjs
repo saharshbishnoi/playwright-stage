@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { envFile } from '../src/env.mjs';
 import { Projects } from '../src/projects.mjs';
 import { Stage } from '../src/stage.mjs';
 
@@ -23,11 +24,12 @@ const SIZES = [[1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 const readDemo = (file) => (existsSync(file) && statSync(file).size < 50e6 ? readFileSync(file, 'utf8') : '');
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
 
-// What was asked for on the command line: an address to open, where exports go, and
-// where projects are kept.
-//     playwright-stage [address or saved demo] [--out <folder>] [--projects <folder>]
+// What was asked for on the command line: an address to open, where exports go, where
+// projects are kept, and the file sign-in details are read from.
+//     playwright-stage [address or saved demo] [--out <folder>] [--projects <folder>] [--env <file>]
 let first = '';
 let out;
+let envIn = '';
 // What the app keeps between starts is in a folder of its own among the computer's
 // application data. (The browser's own memory is not: see the scratch folder below.)
 const kept = path.join(app.getPath('appData'), 'Playwright Stage');
@@ -36,8 +38,13 @@ const args = process.argv.slice(app.isPackaged ? 1 : 2);
 for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out' && args[i + 1]) out = path.resolve(args[++i]);
     else if (args[i] === '--projects' && args[i + 1]) projectsIn = path.resolve(args[++i]);
+    else if (args[i] === '--env' && args[i + 1]) envIn = path.resolve(args[++i]);
     else if (!args[i].startsWith('-') && !first) first = args[i];
 }
+
+// DEMO_USERNAME and DEMO_PASSWORD may be kept in a file named .env: in the folder the app
+// was started from, or else beside the projects (see src/env.mjs).
+const readEnv = envFile(envIn ? [envIn] : [path.resolve('.env'), path.join(kept, '.env')]);
 
 // Everything the browser keeps goes in a folder made for this run and removed after it:
 // the stage starts signed out and remembering nothing, exactly as the exported demo will.
@@ -140,6 +147,7 @@ async function start() {
             clean: () => view.webContents.session.clearStorageData(),
             focus: () => { if (alive()) view.webContents.focus(); },
             reveal: (folder) => shell.openPath(folder),
+            env: readEnv,
             fullScreen: (on) => { if (alive()) win.setFullScreen(on); },
             // Saving and opening go through the computer's own file windows, so it is the
             // person at the keyboard, never a page, who says which file.

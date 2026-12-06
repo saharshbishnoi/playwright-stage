@@ -353,6 +353,7 @@ function drawRight(changedTab) {
                 env.append('If the demo signs in, the user name and password are kept out of it and read from ',
                     make('code', '', 'DEMO_USERNAME'), ' and ', make('code', '', 'DEMO_PASSWORD'), ' as it runs.');
             }
+            if (view.envFile) env.append(make('div', 'say', `To keep them between starts, put them in ${view.envFile}`));
             const again = make('button', 'act', 'Start over');
             again.title = 'Forget the recording and begin again';
             again.style.padding = '8px 0 6px';

@@ -9,6 +9,7 @@
 //     host.clean()         forget cookies and everything the site has stored
 //     host.focus()         give the stage the keyboard
 //     host.reveal(folder)  open a folder in the computer's file manager
+//     host.env()           read sign-in details from the .env file again; says which file (see env.mjs)
 //
 // The panels only draw the `view` they are sent and send back messages such as
 // { type: 'addStage', name }. Each message is checked before it is acted on, and none can
@@ -19,6 +20,7 @@
 // taken up again at the next start.
 import os from 'node:os';
 import path from 'node:path';
+import { ENV } from './env.mjs';
 import { envNames, exportDemo, folderName } from './export.mjs';
 import { FEATURES, SETTINGS, defaults, dress, holdForKey } from './kit.mjs';
 import { recordPage } from './record-page.mjs';
@@ -30,7 +32,6 @@ const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fil
 const SEEN = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];    // what the recorder may tell
 const KINDS = [...SEEN, 'check', 'uncheck', 'goto', 'back', 'forward', 'reload'];   // what a saved demo may hold
 const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select'];        // the kinds that need a target
-const ENV = ['DEMO_USERNAME', 'DEMO_PASSWORD'];
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
 
@@ -95,6 +96,13 @@ export class Stage {
         this.presenting = false;   // playing full screen, as the demo itself
         this.typed = new Map();    // step id -> user name or password typed while recording; never saved or shown
         this.nextId = 1;
+        this.envFile = '';         // the .env file sign-in details are read from, if the window has one
+        this.readEnv();
+    }
+
+    // Read the sign-in details in the .env file again: it may have changed since the last time.
+    readEnv() {
+        if (this.host.env) this.envFile = this.host.env() || '';
     }
 
     // The window is going: stop whatever is under way, draw nothing more, and keep the
@@ -129,6 +137,7 @@ export class Stage {
             exportsTo: this.out,
             // The sign-in details the demo reads as it runs, and whether this app was given them.
             env: envNames(this).map((name) => ({ name, set: Boolean(process.env[name]) })),
+            envFile: this.envFile,
             stages: this.stages.map((s) => ({ id: s.id, name: s.name, thumb: s.thumb, steps: shown(s.steps) })),
             tail: shown(this.tail),
             at: this.at,
@@ -162,6 +171,7 @@ export class Stage {
         const stage = this.stages.find((s) => s.id === message.id);
         switch (message.type) {
             case 'hello':
+                this.readEnv();
                 break;
             case 'back': case 'forward': case 'reload':
                 if (!playing && this.url) return this.#browse(message.type);
@@ -366,6 +376,7 @@ export class Stage {
         this.mode = 'playing';
         this.stopped = false;
         this.say = '';
+        this.readEnv();   // sign-in details are read live, from the file as from the environment
         this.at = { stage: 0, step: 0, waiting: false };
         this.push();
 
