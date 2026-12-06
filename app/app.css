@@ -156,6 +156,11 @@ body.presenting { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; bac
 body.presenting .panel, body.presenting .chrome { display: none; }
 body.presenting .screen { border-radius: 0; box-shadow: none; }
 .pair { display: flex; gap: 6px; padding: 8px 0 2px; }
+.also { display: flex; align-items: center; gap: 4px; padding: 2px 0 6px; color: var(--soft); font-size: 11px; }
+.also span { margin-right: 2px; }
+.chip { height: 22px; padding: 0 8px; border-radius: 7px; color: var(--faint); font-size: 11px; border: 1px solid var(--line); text-decoration: line-through; }
+.chip:hover { color: var(--ink); }
+.chip.on { background: var(--fill); color: var(--ink); font-weight: 400; text-decoration: none; }
 .small { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--fill); border: 1px solid var(--line); }
 .small:hover { background: rgba(255, 255, 255, .85); }
 .small[disabled] { opacity: .45; pointer-events: none; }

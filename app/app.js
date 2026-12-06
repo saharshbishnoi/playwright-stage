@@ -33,6 +33,8 @@ const drag = (on) => {
     setTimeout(() => document.body.classList.toggle('dragging', dragging));
 };
 let picked = null;       // the stage picked with the right mouse button, for Play to play alone
+let wantClips = true;    // with pictures and video: a video of each stage by itself
+let wantGifs = true;     // and a GIF of each
 let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
 
 const make = (tag, cls, text) => {
@@ -499,10 +501,22 @@ function drawRight(changedTab) {
             const shoot = make('button', 'small', 'Export pictures and video');
             shoot.title = 'Plays the demo once through, at the size the stage is now, and saves a picture of each stage and a video of it all';
             shoot.disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
-            shoot.onclick = () => send({ type: 'film' });
+            shoot.onclick = () => send({ type: 'film', clips: wantClips, gifs: wantGifs });
             const media = make('div', 'pair');
             media.appendChild(shoot);
-            body.append(field, pair, media, make('div', 'say', `Exports go to ${view.exportsTo}`));
+            // Besides the pictures and the video of it all: a video and a GIF of each stage alone.
+            const also = make('div', 'also');
+            const choice = (text, title, on, flip) => {
+                const b = make('button', on ? 'chip on' : 'chip', text);
+                b.title = title;
+                b.setAttribute('aria-pressed', String(on));
+                b.onclick = () => { flip(); drawRight(true); };
+                also.appendChild(b);
+            };
+            also.appendChild(make('span', '', 'and of each stage:'));
+            choice('a video', 'A video of each stage by itself, in clips', wantClips, () => { wantClips = !wantClips; });
+            choice('a GIF', 'A GIF of each stage by itself, in clips', wantGifs, () => { wantGifs = !wantGifs; });
+            body.append(field, pair, media, also, make('div', 'say', `Exports go to ${view.exportsTo}`));
 
             // Sign-in details are read from the environment each time the demo runs.
             const env = make('div', 'env');
@@ -563,42 +577,67 @@ on('view', (next) => {
 on('ask', () => ask({ add: true }));
 
 // --------------------------------------------------------------------------------------
-// Filming. While a video of the demo is being made, the app sends pictures of the stage
-// as it plays. Each is drawn on a canvas here, the browser makes a video of the canvas as
-// it changes, and the video is sent back piece by piece for the app to write to a file.
+// Filming. While video of the demo is being made, the app sends pictures of the stage as
+// it plays. Each is drawn on a canvas here, the browser makes video of the canvas as it
+// changes, and the video is sent back piece by piece for the app to write to a file.
+//
+// There is one video of the whole demo and, if asked for, one of each stage besides. Each
+// is a reel with a number, begun and ended when the app says: 0 is the whole demo.
 // --------------------------------------------------------------------------------------
-let film = null;                  // { canvas, recorder } once the first picture has come
+let film = null;                  // { reels, wanted } and, once the first picture has come, { canvas, stream, mime, kind }
 let filmed = Promise.resolve();   // what is still to be done, in the order it came
 const later = (work) => { filmed = filmed.then(work).catch(() => {}); };
+
+// Begin a reel: video of the canvas from now until the reel is ended, sent a piece each second.
+function beginReel(number) {
+    const recorder = new MediaRecorder(film.stream, { mimeType: film.mime, videoBitsPerSecond: 8e6 });
+    const { kind } = film;
+    recorder.ondataavailable = (e) => later(async () => {
+        if (e.data.size) send({ type: 'filmed', reel: number, kind, chunk: await e.data.arrayBuffer() });
+    });
+    recorder.start(1000);
+    film.reels.set(number, { recorder, began: performance.now() });
+}
+// End a reel, and say after its last piece that it has ended and how long it is.
+async function endReel(reels, number) {
+    const reel = reels.get(number);
+    reels.delete(number);
+    if (!reel) return;
+    await new Promise((stopped) => { reel.recorder.onstop = stopped; reel.recorder.stop(); });
+    const ms = performance.now() - reel.began;
+    later(() => send({ type: 'filmed', reel: number, end: true, ms }));
+}
+
 on('film', (message) => later(async () => {
     if (message.start) {
-        film = {};
+        film = { reels: new Map(), wanted: [0] };
     } else if (message.frame && film) {
         const picture = await createImageBitmap(new Blob([message.frame], { type: 'image/jpeg' }));
         if (!film.canvas) {
-            // The video is the size of the first picture.
+            // The video is the size of the first picture (made even, which MP4 needs), and an
+            // MP4 if this browser can make one: it plays in more places than a WebM.
             film.canvas = make('canvas');
-            film.canvas.width = picture.width;
-            film.canvas.height = picture.height;
-            const kind = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((one) => MediaRecorder.isTypeSupported(one));
-            film.recorder = new MediaRecorder(film.canvas.captureStream(30), { mimeType: kind, videoBitsPerSecond: 8e6 });
-            film.recorder.ondataavailable = (e) => later(async () => {
-                if (e.data.size) send({ type: 'filmed', chunk: await e.data.arrayBuffer() });
-            });
-            film.recorder.start(1000);   // a piece each second
-            film.began = performance.now();
+            film.canvas.width = picture.width - (picture.width % 2);
+            film.canvas.height = picture.height - (picture.height % 2);
+            film.stream = film.canvas.captureStream(30);
+            film.mime = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+                .find((one) => MediaRecorder.isTypeSupported(one));
+            film.kind = film.mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+            for (const number of film.wanted) beginReel(number);
+            film.wanted = [];
         }
         film.canvas.getContext('2d').drawImage(picture, 0, 0, film.canvas.width, film.canvas.height);
         picture.close();
+    } else if (message.open && film) {
+        if (film.canvas) beginReel(message.open); else film.wanted.push(message.open);
+    } else if (message.close && film) {
+        film.wanted = film.wanted.filter((number) => number !== message.close);
+        await endReel(film.reels, message.close);
     } else if (message.stop && film) {
-        const { recorder, began } = film;
+        const { reels } = film;
         film = null;
-        if (recorder) {
-            await new Promise((stopped) => { recorder.onstop = stopped; recorder.stop(); });
-        }
-        // After the last piece, which is already waiting its turn: the end, and how long the video is.
-        const ms = recorder ? performance.now() - began : 0;
-        later(() => send({ type: 'filmed', end: true, ms }));
+        for (const number of [...reels.keys()]) await endReel(reels, number);
+        later(() => send({ type: 'filmed', done: true }));   // after the last piece of the last reel
     }
 }));
 send({ type: 'hello' });

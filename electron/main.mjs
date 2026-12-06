@@ -11,6 +11,7 @@ import { closeSync, createWriteStream, existsSync, mkdtempSync, openSync, readdi
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { chromium } from 'playwright-core';
 import { envFile } from '../src/env.mjs';
 import { Projects } from '../src/projects.mjs';
@@ -180,41 +181,115 @@ async function start() {
     };
 
     // Filming. A picture of the stage is taken many times a second and handed to the
-    // panels' page, where the browser makes a video of them as they come: a browser can,
-    // and this program has no way of its own. The video comes back in pieces (see 'filmed'
-    // below), which are written to the file as they arrive.
-    let filming = null;   // { to, ended, over, length } while a film is being made
-    const film = async (file) => {
-        const to = createWriteStream(file);
-        let over = () => {};
-        filming = { to, ended: new Promise((done) => { over = done; }), over, length: null, ms: 0 };
+    // panels' page, where the browser makes video of the pictures as they come: a browser
+    // can, and this program has no way of its own. The video comes back in pieces (see
+    // 'filmed' below), which are written to their file as they arrive.
+    //
+    // There is one video of the whole demo and, if asked for, one of each stage besides.
+    // Each is a reel with a number: 0 for the whole, 1 and up for the stages. A GIF of each
+    // stage, if asked for, is made of the same pictures by a worker beside the app.
+    let filming = null;   // { reels, finished } while a film is being made
+    const film = async ({ video, clips, gifs }) => {
+        const reels = new Map();   // number -> { base, file, to, length, ms }
+        let finished = () => {};
+        const done = new Promise((over) => { finished = over; });
+        filming = { reels, finished };
+        reels.set(0, { base: video, file: '', to: null, length: null, ms: 0 });
         win.webContents.send('film', { start: true });
+
+        let count = 0;      // how many stages have had a reel
+        let current = 0;    // the reel of the stage being played, or 0
+        let gif = null;     // the GIF of the stage being played: { file, width, height }
+        let gifsMade = 0;
+        let sent = 0;       // pictures sent to the worker, and how many of them it has dealt with
+        let took = 0;
+        let quit = () => {};
+        const worker = gifs ? new Worker(new URL('../src/gif-worker.mjs', import.meta.url)) : null;
+        if (worker) {
+            worker.on('message', (said) => { if (said.took) took++; if (said.quit) quit(); });
+            worker.on('error', () => quit());
+        }
+
         let busy = false;
+        let turns = 0;
         const each = setInterval(async () => {
             if (busy || !alive()) return;   // a picture still being taken is not waited for: that moment is missed
             busy = true;
             try {
-                const shot = await once(600);
-                if (!shot) view.webContents.invalidate();   // none came: the stage is told to draw itself for the next
-                else if (alive() && filming) win.webContents.send('film', { frame: shot.toJPEG(90) });
+                let shot = await once(600);
+                if (!shot) {
+                    view.webContents.invalidate();   // none came: the stage is told to draw itself for the next
+                } else if (alive() && filming) {
+                    // A very large stage is filmed smaller: video has its limits.
+                    if (shot.getSize().width > 1920) shot = shot.resize({ width: 1920, quality: 'good' });
+                    win.webContents.send('film', { frame: shot.toJPEG(90) });
+                    // The GIF takes every third picture, smaller, and none while the worker is behind.
+                    if (gif && ++turns % 3 === 0 && sent - took < 3) {
+                        if (!gif.width) {
+                            const size = shot.getSize();
+                            gif.width = Math.min(800, size.width);
+                            gif.height = Math.max(1, Math.round(size.height * gif.width / size.width));
+                            worker.postMessage({ open: gif.file, width: gif.width, height: gif.height });
+                        }
+                        const pixels = shot.resize({ width: gif.width, height: gif.height, quality: 'good' }).toBitmap();
+                        if (pixels.length === gif.width * gif.height * 4) {
+                            const own = pixels.buffer.slice(pixels.byteOffset, pixels.byteOffset + pixels.length);
+                            worker.postMessage({ pixels: own, when: Date.now() }, [own]);
+                            sent++;
+                        }
+                    }
+                }
             } catch { /* the window has gone */ }
             busy = false;
         }, 40);
-        // Stop filming. Says whether there is a video in the file.
-        return async function stop() {
-            clearInterval(each);
-            if (alive()) win.webContents.send('film', { stop: true });
-            // The panels' page says when the last piece has been sent; it is not waited for for ever.
-            await Promise.race([filming.ended, new Promise((late) => setTimeout(late, 10000))]);
-            const { length, ms } = filming;
-            filming = null;
-            await new Promise((closed) => to.end(closed));
-            // Now that it is known, the video is told how long it is (see src/webm.mjs).
-            if (length && length.at >= 0 && ms > 0) {
-                const again = openSync(file, 'r+');
-                try { writeSync(again, lengthBytes(ms, length.scale), 0, 8, length.at); } finally { closeSync(again); }
-            }
-            return to.bytesWritten > 0;
+
+        return {
+            // The stage that begins now has this name for its files (no name: none of its own).
+            // Whatever was being made for the stage before is complete.
+            clip(base) {
+                if (current && alive()) win.webContents.send('film', { close: current });
+                current = 0;
+                if (gif && gif.width) {
+                    worker.postMessage({ end: true, when: Date.now() });
+                    gifsMade++;
+                }
+                gif = null;
+                if (!base) return;
+                if (clips) {
+                    current = ++count;
+                    reels.set(current, { base, file: '', to: null, length: null, ms: 0 });
+                    if (alive()) win.webContents.send('film', { open: current });
+                }
+                if (gifs) gif = { file: `${base}.gif`, width: 0, height: 0 };
+            },
+            // Stop filming. Says what was made: { video, clips, gifs }.
+            async stop() {
+                clearInterval(each);
+                this.clip('');
+                if (alive()) win.webContents.send('film', { stop: true });
+                // The panels' page says when the last piece has been sent; it is not waited for for ever.
+                await Promise.race([done, new Promise((late) => setTimeout(late, 15000))]);
+                filming = null;
+                const made = { video: '', clips: 0, gifs: gifsMade };
+                for (const [number, reel] of reels) {
+                    if (!reel.to) continue;
+                    await new Promise((closed) => reel.to.end(closed));
+                    // Now that it is known, a WebM video is told how long it is (see src/webm.mjs).
+                    if (reel.length && reel.length.at >= 0 && reel.ms > 0) {
+                        const again = openSync(reel.file, 'r+');
+                        try { writeSync(again, lengthBytes(reel.ms, reel.length.scale), 0, 8, reel.length.at); } finally { closeSync(again); }
+                    }
+                    if (number === 0) made.video = path.basename(reel.file); else made.clips++;
+                }
+                if (worker) {
+                    // The worker answers when its last GIF is written out, and is then let go.
+                    const answered = new Promise((yes) => { quit = yes; });
+                    worker.postMessage({ quit: true });
+                    await Promise.race([answered, new Promise((late) => setTimeout(late, 30000))]);
+                    await worker.terminate();
+                }
+                return made;
+            },
         };
     };
 
@@ -278,22 +353,30 @@ async function start() {
             const size = SIZES.find(([width, height]) => width === message.width && height === message.height);
             if (size && !stage.presenting) fit(size);
         } else if (message.type === 'filmed') {
-            // A piece of the video being made, or word that the last piece has been sent.
-            // It is written only while a film is being made, and only to that film's file.
+            // A piece of a video being made, word that a reel has ended, or that all have.
+            // It is written only while a film is being made, and only to that reel's file.
             if (!filming) return;
+            if (message.done) return filming.finished();
+            const reel = filming.reels.get(message.reel);
+            if (!reel) return;
             if (message.chunk instanceof ArrayBuffer || ArrayBuffer.isView(message.chunk)) {
                 let piece = Buffer.from(message.chunk.buffer || message.chunk, message.chunk.byteOffset || 0, message.chunk.byteLength);
-                if (!filming.length) {
-                    // The first piece is the top of the file: room is made in it for the video's length.
-                    filming.length = roomForLength(piece);
-                    piece = filming.length.bytes;
+                if (!reel.to) {
+                    // The first piece: the file is named for the kind of video the browser makes.
+                    const kind = message.kind === 'mp4' ? 'mp4' : 'webm';
+                    reel.file = `${reel.base}.${kind}`;
+                    reel.to = createWriteStream(reel.file);
+                    reel.written = 0;
+                    // It is the top of the file: in a WebM, room is made in it for the video's length.
+                    if (kind === 'webm') {
+                        reel.length = roomForLength(piece);
+                        piece = reel.length.bytes;
+                    }
                 }
-                if (filming.to.bytesWritten + piece.length < 8e9) filming.to.write(piece);
+                reel.written += piece.length;
+                if (reel.written < 8e9) reel.to.write(piece);
             }
-            if (message.end) {
-                filming.ms = Math.min(Number(message.ms) || 0, 864e5);
-                filming.over();
-            }
+            if (message.end) reel.ms = Math.min(Number(message.ms) || 0, 864e5);
         } else if (message.type === 'devtools') {
             view.webContents.openDevTools({ mode: 'detach' });   // the browser's own tools, for the site on the stage
         } else {
