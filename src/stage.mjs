@@ -119,6 +119,7 @@ export class Stage {
         this.typed = new Map();    // step id -> user name or password typed while recording; never saved or shown
         this.keys = new Map();     // key id -> { kind, length, id, value }: the random keys typed in this recording, as they stand on the page
         this.lastKey = 0;          // the id of the key inserted last, to insert the same again
+        this.redo = null;          // while a step or a stage is being recorded again: see recordAgain
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
         this.readEnv();
@@ -171,6 +172,14 @@ export class Stage {
             exported: Boolean(this.exported),
             presenting: this.presenting,
             keyAgain: this.keys.has(this.lastKey),   // whether there is a random key to insert again
+            // What is being recorded again, if anything: the stage it is in (0: the steps since
+            // the last stage), whether it is the whole stage, and the steps standing in its place now.
+            redo: this.redo && {
+                stage: this.redo.stage ? this.redo.stage.id : 0,
+                whole: this.redo.whole,
+                began: this.redo.began,
+                steps: this.redo.list.slice(this.redo.at, this.redo.at + this.redo.len).map((step) => step.id),
+            },
             // The projects kept, the one used last first, and which of them is on the stage.
             project: this.project,
             projects: this.projects ? this.projects.list() : null,
@@ -194,6 +203,9 @@ export class Stage {
     async handle(message) {
         const playing = this.mode === 'playing';
         const stage = this.stages.find((s) => s.id === message.id);
+        // Anything that changes the recording by hand, or plays it, ends a recording-again
+        // first, keeping what has been done of it: the places it counts by would no longer hold.
+        if (this.redo && ['join', 'remove', 'move', 'stepRemove', 'stepMove', 'stepEdit', 'undo', 'clear', 'stepRecord', 'stageRecord'].includes(message.type)) this.#endRedo(true);
         switch (message.type) {
             case 'hello':
                 this.readEnv();
@@ -206,8 +218,23 @@ export class Stage {
                 if (playing) return this.#pressMoveOn();
                 break;
             case 'record':
+                if (this.redo) return this.finishRedo(true);   // the Record button, pressed while recording again: done
                 if (!playing && this.url) this.mode = this.mode === 'recording' ? 'idle' : 'recording';
                 break;
+            case 'stepRecord': {
+                // Do one step again: what is done next on the stage takes its place.
+                const found = !playing && this.#findStep(message.id);
+                if (found) this.recordAgain(found.list, found.at, 1, this.stages.find((s) => s.steps === found.list) || null, false);
+                break;
+            }
+            case 'stageRecord':
+                // Do a whole stage again: what is done next takes the place of all its steps.
+                if (stage && !playing) this.recordAgain(stage.steps, 0, stage.steps.length, stage, true);
+                break;
+            case 'redoDone':
+                return this.finishRedo(true);
+            case 'redoCancel':
+                return this.finishRedo(false);
             case 'open':
                 if (!playing && wholeAddress(message.url)) return this.#openAddress(wholeAddress(short(message.url, 2000)));
                 break;
@@ -215,6 +242,7 @@ export class Stage {
                 this.name = short(message.name, 60).trim() || 'My demo';
                 break;
             case 'addStage':
+                if (this.redo) return this.finishRedo(true);   // Insert, while recording again, says it is done
                 if (!playing) return this.addStage(short(message.name, 60).trim());
                 break;
             case 'rename':
@@ -400,7 +428,7 @@ export class Stage {
             this.url = url;
             this.mode = 'recording';
         } else if (this.mode === 'recording') {
-            this.tail.push({ id: this.nextId++, do: 'goto', url });
+            this.#record({ id: this.nextId++, do: 'goto', url });
         }
         this.say = '';
         this.push();
@@ -412,7 +440,7 @@ export class Stage {
 
     // The buttons of the browser bar. While recording, pressing one is a step.
     async #browse(way) {
-        if (this.mode === 'recording') this.tail.push({ id: this.nextId++, do: way });
+        if (this.mode === 'recording') this.#record({ id: this.nextId++, do: way });
         const go = { back: () => this.page.goBack(), forward: () => this.page.goForward(), reload: () => this.page.reload() }[way];
         await go().catch(() => {});
         this.push();
@@ -435,12 +463,23 @@ export class Stage {
         const step = tidyStep(event);
         if (!step) return;
         step.id = this.nextId++;
-        const last = this.tail.at(-1);
+        // Where steps go as they are recorded: the steps since the last stage or, while a step
+        // or a stage is being recorded again, the steps done in its place so far.
+        const into = this.redo ? this.redo.fresh : this.tail;
+        const last = into.at(-1);
         const same = last && sameTarget(last.target, step.target);
 
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
-            if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(this.tail.pop().id);
+            if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(into.pop().id);
+        } else if (step.do === 'select') {
+            if (same && last.do === 'select') into.pop();
+        } else if (step.do === 'dblclick') {
+            // A double click arrives after its two clicks: they are the same act.
+            for (let n = 0; n < 2 && into.length && into.at(-1).do === 'click' && sameTarget(into.at(-1).target, step.target); n++) into.pop();
+        }
+        this.#placeRedo();   // what was replaced is out of the recording before logins are counted
+        if (step.do === 'fill') {
             // A random key inserted into this field (see insertKey) is still in what was typed:
             // the step keeps the place of the key, not the key, which is new each run.
             const key = !step.env && [...this.keys.values()].reverse().find((one) => step.text.includes(one.value));
@@ -452,14 +491,75 @@ export class Stage {
                 step.env = this.#loginOf(step.env, short(event.text, 500));
                 this.typed.set(step.id, short(event.text, 500));
             }
-        } else if (step.do === 'select') {
-            if (same && last.do === 'select') this.tail.pop();
-        } else if (step.do === 'dblclick') {
-            // A double click arrives after its two clicks: they are the same act.
-            for (let n = 0; n < 2 && this.tail.length && this.tail.at(-1).do === 'click' && sameTarget(this.tail.at(-1).target, step.target); n++) this.tail.pop();
         }
-        this.tail.push(step);
+        this.#record(step);
         this.push();
+    }
+
+    // Add a step to the recording: at the end or, while recording again, in the place of
+    // what is being done again.
+    #record(step) {
+        (this.redo ? this.redo.fresh : this.tail).push(step);
+        this.#placeRedo();
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Recording again. A step, or all the steps of a stage, can be done again on the
+    // stage: what is done next takes their place, where they stand, instead of going to the
+    // end. It lasts until it is said to be done (kept) or cancelled (as it was before).
+    //
+    // `list` is the steps it is in, `at` and `len` where and how many; `stage` is the stage
+    // they belong to, if any, and `whole` whether they are all of it.
+    // ----------------------------------------------------------------------------------
+    recordAgain(list, at, len, stage, whole) {
+        this.redo = {
+            list, at, len, stage, whole,
+            before: list.slice(at, at + len),   // as it was, in case it is cancelled
+            fresh: [],                          // what has been done in its place so far
+            began: false,                       // whether anything has been done yet
+            was: this.mode === 'recording' ? 'recording' : 'idle',   // recording goes on, or stops, as it was before
+        };
+        this.mode = 'recording';
+        this.host.focus();   // the keyboard goes to the stage, where the doing is
+        this.say = whole
+            ? 'Do the stage again on the stage: what you do takes the place of its steps. Press Insert when it is done.'
+            : 'Do the step again on the stage: what you do takes its place. Then press Done.';
+    }
+
+    // Put what has been done in the place of what is being recorded again.
+    #placeRedo() {
+        const redo = this.redo;
+        if (!redo || (!redo.began && !redo.fresh.length)) return;
+        redo.list.splice(redo.at, redo.len, ...redo.fresh);
+        redo.len = redo.fresh.length;
+        redo.began = true;
+    }
+
+    // Stop recording again: keeping what was done or, if not, putting back what was there.
+    // Gives back what it was, or nothing if nothing was being recorded again.
+    #endRedo(keep) {
+        const redo = this.redo;
+        if (!redo) return null;
+        this.redo = null;
+        if (redo.began) {
+            if (!keep) redo.list.splice(redo.at, redo.len, ...redo.before);
+            // What was typed to sign in is forgotten for the steps that are no longer there.
+            for (const step of keep ? redo.before : redo.fresh) this.typed.delete(step.id);
+        }
+        if (this.mode === 'recording') this.mode = redo.was;
+        this.say = '';
+        return redo;
+    }
+
+    // The same, as the panels ask for it. A whole stage done again gets a new picture for
+    // its card: the screen is now as that stage leaves it.
+    async finishRedo(keep) {
+        const redo = this.#endRedo(keep);
+        this.push();
+        if (redo && keep && redo.began && redo.whole && redo.stage) {
+            redo.stage.thumb = await this.host.picture().catch(() => redo.stage.thumb);
+            this.push();
+        }
     }
 
     // Which login a user name or password belongs to: the recorder says only which of the
@@ -542,6 +642,7 @@ export class Stage {
     // ----------------------------------------------------------------------------------
     async play({ only = null, shots = null } = {}) {
         if (this.mode === 'playing' || !this.url || this.closing) return;
+        this.#endRedo(true);
         const { page } = this;
         const keys = this.options.settings.keys;
         const instant = this.options.features.instant;   // as it was when the preview began
@@ -656,6 +757,7 @@ export class Stage {
     // A new project: nothing recorded, nowhere opened, every option as it starts. The one
     // on the stage is kept first, unless it has just been removed.
     async fresh(keepFirst = true) {
+        this.#endRedo(true);
         if (keepFirst) this.keep();
         this.project = '';
         this.kept = '';
@@ -700,6 +802,7 @@ export class Stage {
             this.say = 'That file is not a Playwright Stage demo.';
             return this.push();
         }
+        this.#endRedo(true);
         this.keep();   // the project on the stage, before another takes its place
         this.project = project;
         this.kept = '';
