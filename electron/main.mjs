@@ -5,7 +5,7 @@
 // so a preview behaves as the demo will. Playwright reaches the stage through the browser's
 // debugging port, which is opened on this computer only, on a number chosen afresh each
 // time, and closes with the app.
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { closeSync, createWriteStream, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import os from 'node:os';
@@ -157,6 +157,28 @@ async function start() {
         if (x !== now.x || y !== now.y) win.setPosition(x, y);
     };
 
+    // A picture of the stage as it is now. A picture asked for sometimes never comes: seen
+    // on a computer that draws the screen without a graphics card, for the first seconds
+    // after the app starts. So one is not waited for long. The stage is told to draw itself
+    // and is asked again, now and then Playwright is asked instead (it has its own way to
+    // the stage), and only after a good while is it given up.
+    const once = (wait) => Promise.race([
+        view.webContents.capturePage().catch(() => null),
+        new Promise((late) => setTimeout(late, wait, null)),
+    ]).then((shot) => (shot && !shot.isEmpty() ? shot : null));
+    const picture = async () => {
+        for (let tries = 1; tries <= 12 && alive(); tries++) {
+            const shot = await once(1200);
+            if (shot) return shot;
+            view.webContents.invalidate();
+            if (tries % 3 === 0) {
+                const taken = await page.screenshot({ type: 'png', timeout: 3000 }).catch(() => null);
+                if (taken) return nativeImage.createFromBuffer(taken);
+            }
+        }
+        throw new Error('No picture of the stage could be taken.');
+    };
+
     // Filming. A picture of the stage is taken many times a second and handed to the
     // panels' page, where the browser makes a video of them as they come: a browser can,
     // and this program has no way of its own. The video comes back in pieces (see 'filmed'
@@ -172,9 +194,10 @@ async function start() {
             if (busy || !alive()) return;   // a picture still being taken is not waited for: that moment is missed
             busy = true;
             try {
-                const picture = await view.webContents.capturePage();
-                if (alive() && filming && !picture.isEmpty()) win.webContents.send('film', { frame: picture.toJPEG(90) });
-            } catch { /* the stage was busy: the next moment will do */ }
+                const shot = await once(600);
+                if (!shot) view.webContents.invalidate();   // none came: the stage is told to draw itself for the next
+                else if (alive() && filming) win.webContents.send('film', { frame: shot.toJPEG(90) });
+            } catch { /* the window has gone */ }
             busy = false;
         }, 40);
         // Stop filming. Says whether there is a video in the file.
@@ -207,14 +230,14 @@ async function start() {
                 win.webContents.send('view', { ...shown, sizes: sizes(), version: app.getVersion() });
             },
             async picture() {
-                const shot = await view.webContents.capturePage();
+                const shot = await picture();
                 return `data:image/jpeg;base64,${shot.resize({ width: 400, quality: 'good' }).toJPEG(72).toString('base64')}`;
             },
             clean: () => view.webContents.session.clearStorageData(),
             focus: () => { if (alive()) view.webContents.focus(); },
             reveal: (folder) => shell.openPath(folder),
             env: readEnv,
-            snap: async (file) => writeFileSync(file, (await view.webContents.capturePage()).toPNG()),
+            snap: async (file) => writeFileSync(file, (await picture()).toPNG()),
             film,
             fullScreen: (on) => { if (alive()) win.setFullScreen(on); },
             // Saving and opening go through the computer's own file windows, so it is the
