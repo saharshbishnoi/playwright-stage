@@ -22,6 +22,7 @@ let view = null;         // what the app last told us to draw
 let tab = 'look';        // the open tab of the right panel
 const open = new Set();  // the stages whose steps are showing
 let asking = null;       // what the name being typed is for: { rename: id } or { add: true }
+let picked = null;       // the stage picked with the right mouse button, for Play to play alone
 let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
 
 const make = (tag, cls, text) => {
@@ -88,7 +89,7 @@ $('address').onkeydown = (e) => {
 // The left panel: stages.
 // --------------------------------------------------------------------------------------
 $('record').onclick = () => send({ type: 'record' });
-$('play').onclick = () => send({ type: 'play' });
+$('play').onclick = () => send({ type: 'play', id: picked || undefined });   // the picked stage alone, or the whole demo
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
@@ -143,6 +144,14 @@ function drawLeft() {
     $('record').title = view.mode === 'recording' ? 'Recording: press to pause' : 'Record';
     $('record').disabled = playing || !view.url;
     $('play').disabled = playing || !view.url;
+    // A stage picked with the right mouse button is the one Play plays, alone.
+    const alone = view.stages.find((stage) => stage.id === picked);
+    if (!alone) picked = null;
+    $('play').title = alone
+        ? `Play "${alone.name}" alone (right-click it again to play the whole demo)`
+        : 'Play the demo on the stage (right-click a stage to play it alone)';
+    $('play').setAttribute('aria-label', $('play').title);
+    $('play').classList.toggle('one', Boolean(alone));
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
@@ -153,6 +162,13 @@ function drawLeft() {
     view.stages.forEach((stage, i) => {
         const now = playing && view.at && view.at.stage === i;
         const card = make('div', now ? 'card now' : 'card');
+        card.classList.toggle('picked', stage.id === picked);
+        card.oncontextmenu = (e) => {
+            e.preventDefault();
+            if (playing) return;
+            picked = picked === stage.id ? null : stage.id;
+            drawLeft();
+        };
         const thumb = make('div', 'thumb');
         if (stage.thumb) {
             const img = make('img');
