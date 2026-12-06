@@ -22,6 +22,7 @@ let view = null;         // what the app last told us to draw
 let tab = 'look';        // the open tab of the right panel
 const open = new Set();  // the stages whose steps are showing
 let asking = null;       // what the name being typed is for: { rename: id } or { add: true }
+let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
 
 const make = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -223,7 +224,7 @@ function drawLeft() {
 // The right panel: options in tabs, and export.
 // --------------------------------------------------------------------------------------
 for (const button of document.querySelectorAll('.tab')) {
-    button.onclick = () => { tab = button.dataset.tab; drawRight(true); };
+    button.onclick = () => { tab = button.dataset.tab; removing = ''; drawRight(true); };
 }
 $('export').onclick = () => send({ type: 'export' });
 
@@ -267,6 +268,49 @@ function featureRows(body, feature) {
     for (const setting of view.settings.filter((s) => s.name && s.needs && s.needs[0] === feature.id)) {
         body.appendChild(settingRow(setting, !feature.on));
     }
+}
+
+// The projects the app keeps: the one on the stage is marked, a press on another takes it
+// up, and Remove asks once more before it takes a project out for good.
+function projectRows(body) {
+    const head = make('div', 'head');
+    const fresh = make('button', 'act', 'New project');
+    fresh.title = 'Keep this one and begin another';
+    fresh.disabled = view.mode === 'playing' || !view.url;
+    fresh.onclick = () => send({ type: 'newProject' });
+    head.append(make('b', '', 'Projects'), fresh);
+    body.appendChild(head);
+
+    const today = new Date().toDateString();
+    for (const project of view.projects) {
+        const onStage = project.id === view.project;
+        const row = make('div', onStage ? 'project now' : 'project');
+        const used = new Date(project.used);
+        const when = used.toDateString() === today
+            ? used.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+            : used.toLocaleDateString([], { day: 'numeric', month: 'short' });
+        let where = project.url;
+        try { where = new URL(project.url).host || where; } catch { /* shown as it is */ }
+        const pick = make('button', 'pick');
+        pick.append(make('span', 'name', project.name), make('span', 'count', `${where} \u00b7 ${when}`));
+        pick.title = onStage ? 'This project is on the stage' : 'Open this project';
+        pick.disabled = view.mode === 'playing';
+        pick.onclick = () => send({ type: 'project', id: project.id });
+        const remove = make('button', 'act', removing === project.id ? 'For good?' : 'Remove');
+        remove.title = 'Take this project out for good';
+        remove.disabled = view.mode === 'playing';
+        remove.onclick = () => {
+            if (removing === project.id) send({ type: 'removeProject', id: project.id });
+            removing = removing === project.id ? '' : project.id;
+            drawRight(true);
+        };
+        row.onmouseleave = () => { if (removing === project.id) { removing = ''; drawRight(true); } };
+        row.append(pick, remove);
+        body.appendChild(row);
+    }
+    body.appendChild(make('div', 'say', view.projects.length
+        ? `Kept as you work, in ${view.projectsIn}`
+        : 'What you record is kept as a project as you work, and is here the next time you start.'));
 }
 
 function drawRight(changedTab) {
@@ -314,6 +358,7 @@ function drawRight(changedTab) {
             again.style.padding = '8px 0 6px';
             again.onclick = () => send({ type: 'clear' });
             body.append(env, again);
+            if (view.projects) projectRows(body);
         } else {
             for (const setting of view.settings.filter((s) => s.name && !s.needs && s.tab === tab)) body.appendChild(settingRow(setting, false));
             for (const feature of view.features.filter((f) => f.tab === tab)) featureRows(body, feature);

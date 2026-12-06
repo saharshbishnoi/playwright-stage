@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { Projects } from '../src/projects.mjs';
 import { Stage } from '../src/stage.mjs';
 
 const FILES = [{ name: 'Playwright Stage demo', extensions: ['json'] }];
@@ -22,13 +23,19 @@ const SIZES = [[1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 const readDemo = (file) => (existsSync(file) && statSync(file).size < 50e6 ? readFileSync(file, 'utf8') : '');
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
 
-// What was asked for on the command line: an address to open, and where exports go.
-//     playwright-stage [address or saved demo] [--out <folder>]
+// What was asked for on the command line: an address to open, where exports go, and
+// where projects are kept.
+//     playwright-stage [address or saved demo] [--out <folder>] [--projects <folder>]
 let first = '';
 let out;
+// What the app keeps between starts is in a folder of its own among the computer's
+// application data. (The browser's own memory is not: see the scratch folder below.)
+const kept = path.join(app.getPath('appData'), 'Playwright Stage');
+let projectsIn = path.join(kept, 'projects');
 const args = process.argv.slice(app.isPackaged ? 1 : 2);
 for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out' && args[i + 1]) out = path.resolve(args[++i]);
+    else if (args[i] === '--projects' && args[i + 1]) projectsIn = path.resolve(args[++i]);
     else if (!args[i].startsWith('-') && !first) first = args[i];
 }
 
@@ -117,6 +124,7 @@ async function start() {
 
     stage = new Stage({
         out,
+        projects: new Projects(projectsIn),
         host: {
             page,
             show(shown) {
@@ -200,9 +208,11 @@ async function start() {
         app.quit();
     });
     await win.loadFile(here('../app/index.html'));
-    // A saved demo named on the command line (or dropped on the app) is opened; anything else is an address.
+    // A saved demo named on the command line (or dropped on the app) is opened; anything else
+    // is an address. With neither, the project that was used last is taken up again.
     if (/\.json$/i.test(first) && existsSync(first)) stage.load(readDemo(first));
     else if (first) stage.handle({ type: 'open', url: first });
+    else stage.resume();
 }
 
 app.on('window-all-closed', () => app.quit());

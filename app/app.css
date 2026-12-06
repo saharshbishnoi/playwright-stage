@@ -138,3 +138,17 @@ body.presenting .screen { border-radius: 0; box-shadow: none; }
 .small { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--fill); border: 1px solid var(--line); }
 .small:hover { background: rgba(255, 255, 255, .85); }
 .small[disabled] { opacity: .45; pointer-events: none; }
+
+/* Projects, in the Demo tab. */
+.head { display: flex; align-items: baseline; margin-top: 10px; padding: 10px 0 4px; border-top: 1px solid var(--line); }
+.head b { flex: 1; font-weight: 400; }
+.act[disabled] { opacity: .45; pointer-events: none; }
+.project { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pick { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 5px 8px; border-radius: 8px;
+    border: 1px solid transparent; text-align: left; }
+.pick:hover { background: rgba(255, 255, 255, .4); }
+.pick .count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project.now .pick { background: var(--fill); border-color: var(--accent); }
+.pick[disabled] { pointer-events: none; }
+.project .act { flex: none; visibility: hidden; }
+.project:hover .act, .project:focus-within .act { visibility: visible; }
