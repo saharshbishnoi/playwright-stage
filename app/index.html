@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <!-- Only this folder's own files may be loaded; pictures of stages arrive as data. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+    <title>Playwright Stage</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+    <!-- Left: the stages, like slides. -->
+    <aside class="panel left" aria-label="Stages">
+        <div class="bar">
+            <b>Stages</b>
+            <button class="ib" id="record" data-icon="record" title="Record"></button>
+            <button class="ib" id="play" data-icon="play" title="Play the demo on the stage"></button>
+            <button class="ib" id="stop" data-icon="stop" title="Stop"></button>
+        </div>
+        <div class="list" id="list"></div>
+        <div class="foot">
+            <input class="ask" id="ask" type="text" placeholder="Name this stage" aria-label="Name this stage">
+            <button class="wide" id="add"><span data-icon="add"></span><span>Add stage</span><kbd>Insert</kbd></button>
+        </div>
+    </aside>
+
+    <!-- Centre: the stage. The site itself is laid over #screen by the app. -->
+    <main class="stage">
+        <div class="chrome">
+            <button class="ib" id="back" data-icon="back" title="Back"></button>
+            <button class="ib" id="forward" data-icon="forward" title="Forward"></button>
+            <button class="ib" id="reload" data-icon="reload" title="Reload"></button>
+            <input id="address" type="text" placeholder="Type the address of your web app and press Enter" aria-label="Address" spellcheck="false">
+            <button class="ib" id="devtools" data-icon="tools" title="Developer tools for the site"></button>
+            <button class="ib" id="wide" data-icon="panels" title="Hide or show the panels"></button>
+        </div>
+        <div class="screen" id="screen">
+            <p class="welcome">Type the address of your web app above to begin.<br>Use it as you would in the demo, and press Insert whenever the screen is worth talking about.</p>
+        </div>
+    </main>
+
+    <!-- Right: every option, in tabs, and export. -->
+    <aside class="panel right" aria-label="Options">
+        <div class="tabs" role="tablist">
+            <button class="tab" role="tab" data-tab="look">Look</button>
+            <button class="tab" role="tab" data-tab="pace">Pace</button>
+            <button class="tab" role="tab" data-tab="run">Run</button>
+            <button class="tab" role="tab" data-tab="demo">Demo</button>
+        </div>
+        <div class="body" id="body"></div>
+        <div class="foot">
+            <div class="say" id="say"></div>
+            <button class="wide go" id="export">Export demo</button>
+        </div>
+    </aside>
+    <script src="app.js"></script>
+</body>
+</html>

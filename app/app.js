@@ -1,0 +1,326 @@
+// The panels and the browser bar. This page holds no facts about the demo: the app sends
+// a `view` whenever something changes and this draws it; a press on anything is sent back
+// as a message. What is only about looking (which tab is open, which stage is unfolded)
+// is kept here.
+const { send, on } = window.stage;
+const $ = (id) => document.getElementById(id);
+
+// The shapes of the small icons, each drawn in a 12 by 12 box.
+const ICON = {
+    record: 'M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z',
+    play: 'M3 1.6v8.8l7.2-4.4z',
+    stop: 'M2.5 2.5h7v7h-7z',
+    add: 'M5.4 2h1.2v3.4H10v1.2H6.6V10H5.4V6.6H2V5.4h3.4z',
+    back: 'M7.6 1.8l.9.9L5.2 6l3.3 3.3-.9.9L3.4 6z',
+    forward: 'M4.4 1.8l-.9.9L6.8 6 3.5 9.3l.9.9L8.6 6z',
+    reload: 'M6 1.6a4.4 4.4 0 1 0 4.2 5.7H8.9A3.2 3.2 0 1 1 6 2.8c.9 0 1.7.4 2.2.9L6.6 5.4h3.8V1.6L9.1 2.9A4.4 4.4 0 0 0 6 1.6z',
+    tools: 'M4.1 3.1l.8.8L2.8 6l2.1 2.1-.8.8L1.2 6zM7.9 3.1l-.8.8L9.2 6 7.1 8.1l.8.8L10.8 6z',
+    panels: 'M1.5 2.5h9v7h-9zM2.7 3.7v4.6h1.6V3.7zM5.5 3.7v4.6h1V3.7zM7.7 3.7v4.6h1.6V3.7z',
+};
+
+let view = null;         // what the app last told us to draw
+let tab = 'look';        // the open tab of the right panel
+const open = new Set();  // the stages whose steps are showing
+let asking = null;       // what the name being typed is for: { rename: id } or { add: true }
+
+const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+};
+// Draw the icon named on each element that asks for one.
+for (const el of document.querySelectorAll('[data-icon]')) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', ICON[el.dataset.icon]);
+    path.setAttribute('fill-rule', 'evenodd');
+    svg.appendChild(path);
+    el.appendChild(svg);
+    if (el.title) el.setAttribute('aria-label', el.title);
+}
+
+// --------------------------------------------------------------------------------------
+// The stage: where it sits, and its browser bar.
+// --------------------------------------------------------------------------------------
+
+// Tell the app where the stage is, so it can lay the site exactly over it.
+function reportBounds() {
+    const box = $('screen').getBoundingClientRect();
+    send({ type: 'bounds', x: box.x, y: box.y, width: box.width, height: box.height });
+}
+new ResizeObserver(reportBounds).observe($('screen'));
+addEventListener('resize', reportBounds);
+
+for (const way of ['back', 'forward', 'reload', 'devtools']) $(way).onclick = () => send({ type: way });
+$('wide').onclick = () => document.body.classList.toggle('wide');   // the stage alone, or with its panels
+// The address shows where the stage is, except while one is being typed.
+let typingAddress = false;
+$('address').oninput = () => { typingAddress = true; };
+$('address').onblur = () => { typingAddress = false; if (view) drawBar(); };
+$('address').onkeydown = (e) => {
+    if (e.key !== 'Enter' || !e.target.value.trim()) return;
+    typingAddress = false;
+    send({ type: 'open', url: e.target.value.trim() });
+};
+
+// --------------------------------------------------------------------------------------
+// The left panel: stages.
+// --------------------------------------------------------------------------------------
+$('record').onclick = () => send({ type: 'record' });
+$('play').onclick = () => send({ type: 'play' });
+$('stop').onclick = () => send({ type: 'stop' });
+$('add').onclick = () => ask({ add: true });
+
+// Show the name box, ready to type in.
+function ask(what) {
+    if (!view || view.mode === 'playing') return;
+    document.body.classList.remove('wide');
+    asking = what;
+    const box = $('ask');
+    const stage = what.rename ? view.stages.find((s) => s.id === what.rename) : null;
+    box.value = stage ? stage.name : `Stage ${view.stages.length + 1}`;
+    box.classList.add('on');
+    box.focus();
+    box.select();
+}
+$('ask').onkeydown = (e) => {
+    const box = e.target;
+    if (e.key === 'Enter' && box.value.trim()) {
+        send(asking.rename ? { type: 'rename', id: asking.rename, name: box.value.trim() } : { type: 'addStage', name: box.value.trim() });
+    }
+    if (e.key === 'Enter' || e.key === 'Escape') {
+        box.classList.remove('on');
+        box.blur();
+        asking = null;
+    }
+};
+
+// Insert (or Alt + S) adds a stage from here too; on the stage itself the app catches it.
+// While a preview waits, the keys that move it on work even with the keyboard in a panel.
+addEventListener('keydown', (e) => {
+    if (e.key === 'Insert' || (e.altKey && e.code === 'KeyS')) {
+        e.preventDefault();
+        ask({ add: true });
+    } else if (view && view.mode === 'playing' && (e.key === 'ArrowRight' || e.key === 'PageDown')) {
+        e.preventDefault();
+        send({ type: 'advance' });
+    }
+}, true);
+
+// The steps of a stage, as a short list.
+function stepList(steps, doing) {
+    const ol = make('ol');
+    steps.forEach((step, i) => ol.appendChild(make('li', i === doing ? 'doing' : step.state, step.label)));
+    return ol;
+}
+
+function drawLeft() {
+    const playing = view.mode === 'playing';
+    $('record').classList.toggle('live', view.mode === 'recording');
+    $('record').title = view.mode === 'recording' ? 'Recording: press to pause' : 'Record';
+    $('record').disabled = playing || !view.url;
+    $('play').disabled = playing || !view.url;
+    $('stop').disabled = !playing;
+    $('add').disabled = playing || !view.url;
+
+    const list = $('list');
+    const scrolled = list.scrollTop;
+    list.replaceChildren();
+    view.stages.forEach((stage, i) => {
+        const now = playing && view.at && view.at.stage === i;
+        const card = make('div', now ? 'card now' : 'card');
+        const thumb = make('div', 'thumb');
+        if (stage.thumb) {
+            const img = make('img');
+            img.src = stage.thumb;
+            img.alt = '';
+            thumb.appendChild(img);
+        }
+        thumb.appendChild(make('span', 'n', String(i + 1)));
+        thumb.title = 'Show or hide the steps';
+        thumb.onclick = () => { if (open.has(stage.id)) open.delete(stage.id); else open.add(stage.id); drawLeft(); };
+        const meta = make('div', 'meta');
+        const name = make('span', 'name', stage.name);
+        name.title = 'Double-click to rename';
+        name.ondblclick = () => ask({ rename: stage.id });
+        const count = `${stage.steps.length} step${stage.steps.length === 1 ? '' : 's'}`;
+        meta.append(name, make('span', 'count', now && view.at.waiting ? 'press →' : count));
+        card.append(thumb, meta);
+
+        if (!playing) {
+            const acts = make('div', 'acts');
+            const act = (text, title, press) => {
+                const b = make('button', 'act', text);
+                b.title = title;
+                b.onclick = press;
+                acts.appendChild(b);
+            };
+            act('Rename', 'Give this stage another name', () => ask({ rename: stage.id }));
+            act('Join', 'Take out the pause, keeping the steps', () => send({ type: 'join', id: stage.id }));
+            act('Remove', 'Take out this stage and its steps', () => send({ type: 'remove', id: stage.id }));
+            card.appendChild(acts);
+        }
+        if (now || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1));
+        list.appendChild(card);
+        if (now) card.scrollIntoView({ block: 'nearest' });
+    });
+
+    // What has been done since the last stage.
+    const atEnd = playing && view.at && view.at.stage === view.stages.length;
+    if (view.tail.length) {
+        const card = make('div', atEnd ? 'card tail now' : 'card tail');
+        const meta = make('div', 'meta');
+        meta.append(make('span', 'name', 'Not yet a stage'), make('span', 'count', atEnd && view.at.waiting ? 'press →' : ''));
+        const hidden = Math.max(0, view.tail.length - 6);   // only the last few are shown
+        card.append(meta, stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1));
+        if (!playing) {
+            const acts = make('div', 'acts');
+            const undo = make('button', 'act', 'Undo last step');
+            undo.onclick = () => send({ type: 'undo' });
+            acts.appendChild(undo);
+            card.appendChild(acts);
+        }
+        list.appendChild(card);
+    } else if (atEnd) {
+        // The end of a preview: the last screen is held, as it will be in the demo.
+        const card = make('div', 'card tail now');
+        const meta = make('div', 'meta');
+        meta.append(make('span', 'name', 'The end'), make('span', 'count', 'press →'));
+        card.appendChild(meta);
+        list.appendChild(card);
+    }
+    if (!view.stages.length && !view.tail.length) {
+        list.appendChild(make('div', 'empty', view.url
+            ? 'Use the site as you would in the demo. Press Insert whenever the screen is worth talking about.'
+            : 'Stages will appear here, like slides.'));
+    }
+    if (!playing) list.scrollTop = scrolled;
+}
+
+// --------------------------------------------------------------------------------------
+// The right panel: options in tabs, and export.
+// --------------------------------------------------------------------------------------
+for (const button of document.querySelectorAll('.tab')) {
+    button.onclick = () => { tab = button.dataset.tab; drawRight(true); };
+}
+$('export').onclick = () => send({ type: 'export' });
+
+function settingRow(setting, off) {
+    const row = make('div', setting.needs ? 'row sub' : 'row');
+    if (off) row.classList.add('off');
+    row.appendChild(make('div', 'what', setting.name));
+    const input = make('input');
+    input.setAttribute('aria-label', setting.name);
+    if (setting.kind === 'colour') {
+        input.type = 'color';
+        input.value = setting.value;
+        input.onchange = () => send({ type: 'setting', key: setting.key, value: input.value });
+        row.appendChild(input);
+    } else {
+        input.type = 'number';
+        input.min = setting.min;
+        input.max = setting.max;
+        input.step = setting.step;
+        input.value = setting.value;
+        input.onchange = () => send({ type: 'setting', key: setting.key, value: Number(input.value) });
+        const num = make('div', 'num');
+        num.append(input, make('span', '', setting.unit));
+        row.appendChild(num);
+    }
+    return row;
+}
+
+// A switch for a feature, with the numbers that belong to it underneath.
+function featureRows(body, feature) {
+    const row = make('div', 'row');
+    const what = make('div', 'what', feature.name);
+    what.appendChild(make('span', '', feature.hint));
+    const sw = make('button', 'sw');
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(feature.on));
+    sw.setAttribute('aria-label', feature.name);
+    sw.onclick = () => send({ type: 'feature', id: feature.id, on: !feature.on });
+    row.append(what, sw);
+    body.appendChild(row);
+    for (const setting of view.settings.filter((s) => s.name && s.needs && s.needs[0] === feature.id)) {
+        body.appendChild(settingRow(setting, !feature.on));
+    }
+}
+
+function drawRight(changedTab) {
+    for (const button of document.querySelectorAll('.tab')) {
+        button.classList.toggle('on', button.dataset.tab === tab);
+        button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    }
+    // Leave the body alone while something in it is being typed into.
+    const body = $('body');
+    const typing = body.contains(document.activeElement) && document.activeElement.matches('input[type="text"], input[type="number"]');
+    if (changedTab || !typing) {
+        body.replaceChildren();
+        if (tab === 'demo') {
+            const field = make('div', 'field');
+            const input = make('input');
+            input.type = 'text';
+            input.value = view.name;
+            input.setAttribute('aria-label', 'Name');
+            input.onchange = () => send({ type: 'name', name: input.value.trim() });
+            field.append(make('label', '', 'Name'), input);
+            body.append(field, make('div', 'say', `Exports go to ${view.exportsTo}`));
+
+            // Sign-in details are read from the environment each time the demo runs.
+            const env = make('div', 'env');
+            if (view.env.length) {
+                env.append('Signing in is read live from: ');
+                view.env.forEach((one, i) => {
+                    if (i) env.append(', ');
+                    env.append(make('code', '', one.name), ' ', make('span', one.set ? 'set' : 'unset', one.set ? '(set)' : '(not set: the preview types what you typed)'));
+                });
+            } else {
+                env.append('If the demo signs in, the user name and password are kept out of it and read from ',
+                    make('code', '', 'DEMO_USERNAME'), ' and ', make('code', '', 'DEMO_PASSWORD'), ' as it runs.');
+            }
+            const again = make('button', 'act', 'Start over');
+            again.title = 'Forget the recording and begin again';
+            again.style.padding = '8px 0 6px';
+            again.onclick = () => send({ type: 'clear' });
+            body.append(env, again);
+        } else {
+            for (const setting of view.settings.filter((s) => s.name && !s.needs && s.tab === tab)) body.appendChild(settingRow(setting, false));
+            for (const feature of view.features.filter((f) => f.tab === tab)) featureRows(body, feature);
+        }
+    }
+
+    const say = $('say');
+    say.replaceChildren(view.say || '');
+    if (view.exported) {
+        const show = make('a', '', 'Show folder');
+        show.onclick = () => send({ type: 'reveal' });
+        say.append(' ', show);
+    }
+    $('export').disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
+}
+
+function drawBar() {
+    const playing = view.mode === 'playing';
+    for (const id of ['back', 'forward', 'reload']) $(id).disabled = playing || !view.url;
+    $('devtools').disabled = !view.url;
+    const address = $('address');
+    address.disabled = playing;
+    if (!typingAddress) address.value = view.address || view.url;
+}
+
+// --------------------------------------------------------------------------------------
+// What the app tells us.
+// --------------------------------------------------------------------------------------
+on('view', (next) => {
+    view = next;
+    drawBar();
+    drawLeft();
+    drawRight(false);
+});
+on('ask', () => ask({ add: true }));
+send({ type: 'hello' });
+reportBounds();
+$('address').focus();
