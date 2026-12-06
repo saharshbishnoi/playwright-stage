@@ -1,0 +1,46 @@
+# The tests, on every push to main and every pull request, on a computer with no screen
+# of its own: the window opens on one made for the purpose.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install, exactly as the lockfile says
+        run: npm ci
+
+      # Packages run no scripts of their own on install here (see .npmrc), so Electron's
+      # program is fetched by its own installer, as the first start of the app does.
+      - name: Fetch Electron
+        run: node node_modules/electron/install.js
+
+      # The window needs a screen to open on, and the browser inside it needs to be allowed
+      # its sandbox, which this system otherwise refuses to programs it does not know.
+      - name: Test
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          set -o pipefail
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" npm test 2>&1 | tee test.log
+        env:
+          STAGE_BROWSER: chrome
+
+      # What failed, said where it can be read without opening the whole log.
+      - name: Say what failed
+        if: failure()
+        shell: bash
+        run: |
+          node --version
+          said=$(grep -n -E -A 30 '^(not ok|✖)|failing tests' test.log | grep -v -E '^[0-9]+[:-]\s*$' | head -c 6000)
+          said="${said//'%'/'%25'}"; said="${said//$'\n'/'%0A'}"; said="${said//$'\r'/'%0D'}"
+          echo "::error title=Tests that failed::${said:-no failing test was named: see test.log}"
