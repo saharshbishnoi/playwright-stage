@@ -6,3 +6,6 @@ exports/
 
 # Standalone builds made by npm run package.
 dist/
+
+# Your own sign-in details for demos (see .env.example).
+.env
