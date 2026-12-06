@@ -211,7 +211,6 @@ async function start() {
         }
 
         let busy = false;
-        let turns = 0;
         const each = setInterval(async () => {
             if (busy || !alive()) return;   // a picture still being taken is not waited for: that moment is missed
             busy = true;
@@ -223,8 +222,9 @@ async function start() {
                     // A very large stage is filmed smaller: video has its limits.
                     if (shot.getSize().width > 1920) shot = shot.resize({ width: 1920, quality: 'good' });
                     win.webContents.send('film', { frame: shot.toJPEG(90) });
-                    // The GIF takes every third picture, smaller, and none while the worker is behind.
-                    if (gif && ++turns % 3 === 0 && sent - took < 3) {
+                    // The GIF takes the first picture of its stage and every third after, smaller,
+                    // and none while the worker is behind.
+                    if (gif && gif.turns++ % 3 === 0 && sent - took < 3) {
                         if (!gif.width) {
                             const size = shot.getSize();
                             gif.width = Math.min(800, size.width);
@@ -260,7 +260,7 @@ async function start() {
                     reels.set(current, { base, file: '', to: null, length: null, ms: 0 });
                     if (alive()) win.webContents.send('film', { open: current });
                 }
-                if (gifs) gif = { file: `${base}.gif`, width: 0, height: 0 };
+                if (gifs) gif = { file: `${base}.gif`, width: 0, height: 0, turns: 0 };
             },
             // Stop filming. Says what was made: { video, clips, gifs }.
             async stop() {
