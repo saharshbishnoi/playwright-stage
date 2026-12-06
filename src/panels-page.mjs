@@ -323,6 +323,14 @@ export function panelsPage(bindingName) {
             }
             list.appendChild(card);
         }
+        // The end of a preview: the last screen is held, as it will be in the demo.
+        if (playing && view.at && view.at.stage === view.stages.length && !view.tail.length) {
+            const card = make(doc, 'div', 'card tail now');
+            const meta = make(doc, 'div', 'meta');
+            meta.append(make(doc, 'span', 'name', 'The end'), make(doc, 'span', 'count', 'press \u2192'));
+            card.appendChild(meta);
+            list.appendChild(card);
+        }
         if (!view.stages.length && !view.tail.length) {
             list.appendChild(make(doc, 'div', 'empty', view.url
                 ? 'Use the site as you would in the demo. Press Insert whenever the screen is worth talking about.'
@@ -500,6 +508,9 @@ export function panelsPage(bindingName) {
         drawLeft();
         drawRight();
         layout();
+        // A name being asked for keeps the keyboard, even if the panels were hidden a moment ago.
+        const box = left.doc.querySelector('.ask');
+        if (asking && left.doc.activeElement !== box) box.focus();
     }
 
     // What the app calls.
