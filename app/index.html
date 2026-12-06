@@ -20,6 +20,14 @@
         <div class="list" id="list"></div>
         <div class="foot">
             <input class="ask" id="ask" type="text" placeholder="Name this stage" aria-label="Name this stage">
+            <!-- A random key, typed into the field the keyboard is in on the stage, and new each time the demo runs. -->
+            <div class="keys" id="keys" role="group" aria-label="Random key">
+                <span title="A random key is typed into the field you are in on the stage. Each run of the demo makes a new one.">Key</span>
+                <button class="small" id="key-digits" title="Type a random key of digits into the field you are in on the stage">123</button>
+                <button class="small" id="key-letters" title="Type a random key of letters and digits into the field you are in on the stage">abc</button>
+                <input id="key-length" type="number" min="4" max="32" value="6" aria-label="How many characters the key has" title="How many characters the key has (4 to 32)">
+                <button class="small" id="key-again" title="Type the same key again, where the demo needs it twice">again</button>
+            </div>
             <button class="wide" id="add"><span data-icon="add"></span><span>Add stage</span><kbd>Insert</kbd></button>
         </div>
     </aside>

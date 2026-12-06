@@ -96,6 +96,11 @@ li.editing::before { display: none; }
 kbd { font: inherit; font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--soft); }
 input[type="text"], input[type="number"] { font: inherit; color: var(--ink); height: 28px; border-radius: 8px; padding: 0 9px;
     border: 1px solid var(--line); background: rgba(255, 255, 255, .72); min-width: 0; user-select: text; }
+.keys { display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 11px; }
+.keys[hidden] { display: none; }
+.keys span { flex: 1; }
+.keys .small { height: 24px; padding: 0 8px; font-size: 11px; }
+.keys input[type="number"] { width: 44px; height: 24px; padding: 0 5px; text-align: right; font-size: 11px; }
 .ask { display: none; }
 .ask.on { display: block; width: 100%; }
 

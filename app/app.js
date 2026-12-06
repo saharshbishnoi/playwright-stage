@@ -103,6 +103,10 @@ $('play').onclick = () => send({ type: 'play', id: picked || undefined });   // 
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
+// A random key, into the field the keyboard is in on the stage.
+$('key-digits').onclick = () => send({ type: 'key', kind: 'digits', length: Number($('key-length').value) });
+$('key-letters').onclick = () => send({ type: 'key', kind: 'letters', length: Number($('key-length').value) });
+$('key-again').onclick = () => send({ type: 'key', again: true });
 
 // Show the name box, ready to type in.
 function ask(what) {
@@ -252,7 +256,7 @@ function drawLeft() {
     if (dragging || (editing && $('list').querySelector(`.edit[data-step="${editing}"]`))) return;
     // Nor is it drawn again when nothing it shows has changed: a press that began on a
     // thing must end on the same thing to count.
-    const now = JSON.stringify([view.mode, view.url, view.stages, view.tail, view.at, picked, [...open], editing]);
+    const now = JSON.stringify([view.mode, view.url, view.stages, view.tail, view.at, view.keyAgain, picked, [...open], editing]);
     if (now === drawn) return;
     drawn = now;
     $('record').classList.toggle('live', view.mode === 'recording');
@@ -270,6 +274,9 @@ function drawLeft() {
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
+    $('keys').hidden = !view.url;
+    $('key-digits').disabled = $('key-letters').disabled = view.mode !== 'recording';
+    $('key-again').disabled = view.mode !== 'recording' || !view.keyAgain;
 
     const list = $('list');
     const scrolled = list.scrollTop;
