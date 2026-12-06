@@ -85,14 +85,26 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.keyboard.press('ArrowRight');
         await panels.locator('#play:not([disabled])').waitFor();
 
-        // A stage picked with the right mouse button is played alone: it does not wait at its end.
+        // One stage alone. Picked with the right mouse button and played with its own button, it
+        // plays from where the site is and does not wait at its end: the site still has what the
+        // whole preview left, so now there are two of the thing the stage adds.
+        assert.equal(await panels.locator('#play-one').isDisabled(), true, 'no stage is picked yet');
         await panels.locator('.card', { hasText: 'Add milk' }).click({ button: 'right' });
         await panels.locator('.card.picked').waitFor();
-        await panels.locator('#play').click();
+        await panels.locator('#play-one').click();
         await panels.locator('#stop:not([disabled])').waitFor();
         await panels.locator('#play:not([disabled])').waitFor({ timeout: 30000 });   // nothing was pressed: it ended by itself
+        assert.equal(await onStage.locator('li').count(), 2);
         await panels.locator('.card', { hasText: 'Add milk' }).click({ button: 'right' });
         assert.equal(await panels.locator('.card.picked').count(), 0, 'picked again, it is let go');
+
+        // A double-click on a stage's picture plays it alone too, and picks it.
+        await panels.locator('.thumb').dblclick();
+        await panels.locator('#stop:not([disabled])').waitFor();
+        await panels.locator('#play:not([disabled])').waitFor({ timeout: 30000 });
+        assert.equal(await onStage.locator('li').count(), 3);
+        assert.equal(await panels.locator('.card.picked').count(), 1);
+        assert.equal(await panels.locator('.card li').count(), 0, 'the two presses did not open its steps');
 
         await panels.locator('#export').click();
         await panels.getByText('Saved to').waitFor();

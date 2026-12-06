@@ -156,16 +156,26 @@ test('a step that cannot find its target is marked, and the preview goes on', as
     stage.stages[1].steps[2].target.name = 'Add';
 });
 
-test('a stage played alone starts where it begins and ends where it ends', async () => {
-    // The second stage: the first is run through to get there, and nothing after it is played.
+test('a stage played alone plays just its steps, on the site as it is', async () => {
+    await page.goto(site.url);   // somewhere the second stage can be played: the list is empty
     await stage.handle({ type: 'play', id: stage.stages[1].id });
-    while (stage.mode !== 'playing') await new Promise((soon) => setTimeout(soon, 20));
-    while (stage.mode === 'playing') await new Promise((soon) => setTimeout(soon, 50));   // nothing is pressed
+    while (stage.mode === 'playing') await new Promise((soon) => setTimeout(soon, 50));   // nothing is pressed: it ends by itself
     const states = (steps) => steps.map((step) => step.state);
-    assert.ok(states(stage.stages[0].steps).every((state) => state === 'ok'), 'the stage before it was run');
-    assert.ok(states(stage.stages[1].steps).every((state) => state === 'ok'), 'the stage itself was played');
-    assert.ok(states(stage.tail).every((state) => state === ''), 'what comes after it was not');
+    assert.ok(states(stage.stages[0].steps).every((state) => state === ''), 'the stage before it was not played');
+    assert.ok(states(stage.stages[1].steps).every((state) => state === 'ok'), 'the stage itself was');
+    assert.ok(states(stage.tail).every((state) => state === ''), 'nor was what comes after it');
+    assert.deepEqual(await page.locator('li').allInnerTexts(), ['eggs (urgent)'], 'the site has only what this stage did to it');
+    assert.equal(page.url(), site.url, 'and was not taken back to the start');
     assert.equal(await page.locator('[data-demo]').count(), 0, 'nothing of the preview is left on the page');
+
+    // Played again, it goes on from where the site now is.
+    await stage.handle({ type: 'play', id: stage.stages[1].id });
+    while (stage.mode === 'playing') await new Promise((soon) => setTimeout(soon, 50));
+    assert.equal(await page.locator('li').count(), 2);
+
+    // A stage that is not there plays nothing: never the whole demo by mistake.
+    await stage.handle({ type: 'play', id: 987654 });
+    assert.equal(stage.mode, 'idle');
 });
 
 test('with Instant switched on, the preview plays through with nobody at the keys', async () => {
