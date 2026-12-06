@@ -1,6 +1,6 @@
 {
     "name": "playwright-stage",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "private": true,
     "description": "Playwright Stage: record a web app demo as named stages, preview it, and export a ready-to-run Playwright demo.",
     "type": "module",
@@ -12,13 +12,14 @@
         "start": "node bin/playwright-stage.mjs",
         "test": "node --test",
         "app:install": "node scripts/install-app.mjs",
-        "app:remove": "node scripts/install-app.mjs --remove"
+        "app:remove": "node scripts/install-app.mjs --remove",
+        "package": "node scripts/package.mjs"
     },
     "engines": {
         "node": ">=20"
     },
     "dependencies": {
         "electron": "45.6.1",
-        "playwright": "1.65.2"
+        "playwright-core": "1.65.2"
     }
 }
