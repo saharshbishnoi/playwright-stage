@@ -89,7 +89,14 @@ input[type="text"], input[type="number"] { font: inherit; color: var(--ink); hei
 .chrome { display: flex; align-items: center; gap: 4px; height: 38px; padding: 0 6px; border-radius: 13px;
     background: rgba(255, 255, 255, .5); backdrop-filter: blur(20px) saturate(150%);
     box-shadow: 0 0 0 1px rgba(15, 18, 24, .08), inset 0 0 0 1px rgba(255, 255, 255, .6); }
-.chrome input { flex: 1; margin: 0 4px; border-radius: 9px; background: rgba(255, 255, 255, .7); }
+.chrome input { flex: 1 0 120px; margin: 0 4px; border-radius: 9px; background: rgba(255, 255, 255, .7); }
+/* The common sizes: in a narrow window the last of them give way to the address. */
+.sizes { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; overflow: hidden; }
+.size { flex: none; height: 24px; padding: 0 7px; border-radius: 7px; color: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.size:hover { background: var(--fill); color: var(--ink); }
+.size.on { background: var(--fill); color: var(--ink); font-weight: 400; }
+.size[disabled] { opacity: .35; cursor: default; }
+.size[disabled]:hover { background: none; color: var(--soft); }
 .screen { flex: 1; min-height: 0; border-radius: 12px; background: #fff; display: grid; place-items: center;
     box-shadow: 0 0 0 1px rgba(15, 18, 24, .10), 0 24px 60px -24px rgba(15, 18, 24, .45); }
 .welcome { max-width: 420px; margin: 0; text-align: center; color: var(--soft); font-size: 14px; line-height: 1.6; }

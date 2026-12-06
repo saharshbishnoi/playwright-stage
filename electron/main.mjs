@@ -5,7 +5,7 @@
 // so a preview behaves as the demo will. Playwright reaches the stage through the browser's
 // debugging port, which is opened on this computer only, on a number chosen afresh each
 // time, and closes with the app.
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,9 @@ import { chromium } from 'playwright-core';
 import { Stage } from '../src/stage.mjs';
 
 const FILES = [{ name: 'Playwright Stage demo', extensions: ['json'] }];
+// The sizes a stage is commonly shown at. One press in the bar sizes the window around the
+// stage, so the site is seen at exactly that size.
+const SIZES = [[1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 // The text of a saved demo, or nothing if the file is not there or too big to be one.
 const readDemo = (file) => (existsSync(file) && statSync(file).size < 50e6 ? readFileSync(file, 'utf8') : '');
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
@@ -81,6 +84,37 @@ async function start() {
     if (!page) throw new Error('The stage could not be reached.');
 
     const alive = () => !win.isDestroyed();
+
+    // The size of the stage as the panels' page last laid it out, and what the window has
+    // around it: the panels, the bar, and the window's own frame.
+    let laid = { width: 0, height: 0 };
+    let around = null;
+    // The common sizes, and whether the screen the window is on has room for each.
+    const sizes = () => {
+        const room = screen.getDisplayMatching(win.getBounds()).workAreaSize;
+        return SIZES.map(([width, height]) => ({
+            width, height, fits: !around || (width + around.width <= room.width && height + around.height <= room.height),
+        }));
+    };
+    // Size the window so the stage is exactly this size. The frame of a window that was
+    // filling the screen can differ from the one it has after, so it is measured again and
+    // put right if the first try comes out a little off.
+    const fit = async ([width, height]) => {
+        if (win.isMaximized()) win.unmaximize();
+        for (let tries = 0; tries < 3 && alive() && around; tries++) {
+            if (laid.width === width && laid.height === height) break;
+            win.setSize(width + around.width, height + around.height);
+            await new Promise((settled) => setTimeout(settled, 200));
+        }
+        if (!alive()) return;
+        // Keep the whole window on the screen.
+        const room = screen.getDisplayMatching(win.getBounds()).workArea;
+        const now = win.getBounds();
+        const x = Math.max(room.x, Math.min(now.x, room.x + room.width - now.width));
+        const y = Math.max(room.y, Math.min(now.y, room.y + room.height - now.height));
+        if (x !== now.x || y !== now.y) win.setPosition(x, y);
+    };
+
     stage = new Stage({
         out,
         host: {
@@ -89,7 +123,7 @@ async function start() {
                 if (!alive()) return;
                 view.setVisible(Boolean(shown.url));
                 view.setBorderRadius(shown.presenting ? 0 : 12);
-                win.webContents.send('view', shown);
+                win.webContents.send('view', { ...shown, sizes: sizes() });
             },
             async picture() {
                 const shot = await view.webContents.capturePage();
@@ -124,6 +158,18 @@ async function start() {
             // Where the stage sits in the window, as the panels' page has laid it out.
             const at = ['x', 'y', 'width', 'height'].map((key) => Math.max(0, Math.round(Number(message[key]) || 0)));
             view.setBounds({ x: at[0], y: at[1], width: at[2], height: at[3] });
+            laid = { width: at[2], height: at[3] };
+            // While presenting, the stage is the whole screen and there is nothing around it to measure.
+            if (laid.width && laid.height && !stage.presenting && !win.isFullScreen()) {
+                const [width, height] = win.getSize();
+                const next = { width: width - laid.width, height: height - laid.height };
+                const changed = !around || around.width !== next.width || around.height !== next.height;
+                around = next;
+                if (changed) stage.push();   // which sizes fit may have changed
+            }
+        } else if (message.type === 'size') {
+            const size = SIZES.find(([width, height]) => width === message.width && height === message.height);
+            if (size && !stage.presenting) fit(size);
         } else if (message.type === 'devtools') {
             view.webContents.openDevTools({ mode: 'detach' });   // the browser's own tools, for the site on the stage
         } else {

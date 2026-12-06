@@ -49,6 +49,24 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 function reportBounds() {
     const box = $('screen').getBoundingClientRect();
     send({ type: 'bounds', x: box.x, y: box.y, width: box.width, height: box.height });
+    drawSizes();
+}
+// The common sizes for a stage. One press sizes the window so the stage is exactly that
+// size; the one the stage is at now is marked, and one the screen has no room for is off.
+function drawSizes() {
+    const box = $('screen').getBoundingClientRect();
+    $('sizes').replaceChildren(...((view && view.sizes) || []).map((size) => {
+        const button = make('button', 'size', `${size.width}\u00d7${size.height}`);
+        const now = Math.round(box.width) === size.width && Math.round(box.height) === size.height;
+        button.classList.toggle('on', now);
+        button.setAttribute('aria-pressed', String(now));
+        button.disabled = !size.fits;
+        button.title = size.fits
+            ? `Make the stage ${size.width} by ${size.height}`
+            : `This screen has no room for a stage of ${size.width} by ${size.height}`;
+        button.onclick = () => send({ type: 'size', width: size.width, height: size.height });
+        return button;
+    }));
 }
 new ResizeObserver(reportBounds).observe($('screen'));
 addEventListener('resize', reportBounds);
@@ -328,6 +346,7 @@ on('view', (next) => {
     view = next;
     document.body.classList.toggle('presenting', view.presenting);
     drawBar();
+    drawSizes();
     drawLeft();
     drawRight(false);
 });
