@@ -16,7 +16,8 @@ import { recordPage } from './record-page.mjs';
 import { runStep, sameTarget, stepLabel } from './steps.mjs';
 
 // The hands a preview watches, to mark a step that could not find its target.
-const HANDS = ['hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'];
+// (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
+const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'];
 const KINDS = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
