@@ -226,7 +226,8 @@ export class Stage {
                 this.#set(message.key, message.value);
                 break;
             case 'play':
-                this.play();   // not waited for: it lasts as long as the preview
+                // Not waited for: it lasts as long as the preview. With a stage named, that stage alone.
+                this.play({ only: stage || null });
                 return;
             case 'present':
                 // The demo itself: full screen, nothing but the site, played from the start.
@@ -389,13 +390,19 @@ export class Stage {
 
     // ----------------------------------------------------------------------------------
     // Preview: play the demo on the stage, with the chosen features, as it will be presented.
+    //
+    // `only` is a stage to play alone, for working on it. The stages before it are run
+    // straight through first, plainly and at once, so the site is where that stage begins;
+    // then the stage is played as it will be presented, and the preview ends where it ends.
     // ----------------------------------------------------------------------------------
-    async play() {
+    async play({ only = null } = {}) {
         if (this.mode === 'playing' || !this.url || this.closing) return;
         const { page } = this;
         const keys = this.options.settings.keys;
         const instant = this.options.features.instant;   // as it was when the preview began
         const groups = [...this.stages.map((s) => s.steps), this.tail];
+        const from = only ? Math.max(0, this.stages.indexOf(only)) : 0;
+        const to = only ? from : groups.length - 1;
         for (const step of groups.flat()) step.state = '';
         this.mode = 'playing';
         this.stopped = false;
@@ -405,41 +412,47 @@ export class Stage {
         this.push();
 
         let undress = async () => {};
+        let missed = false;   // whether a hand failed to find its target during the step being played
+        const run = async (i, j) => {
+            const step = groups[i][j];
+            this.at = { stage: i, step: j, waiting: false };
+            this.push();
+            missed = false;
+            try {
+                await runStep(page, step, {
+                    typed: this.typed.get(step.id) || '',
+                    hold: (note) => holdForKey(page, keys, `By hand: ${note} · then press →`),
+                });
+                step.state = missed ? 'missed' : 'ok';
+            } catch {
+                // Without failing softly, this is where the exported demo would end.
+                step.state = 'missed';
+                if (!this.stopped) this.say = `Stopped: could not ${stepLabel(step).charAt(0).toLowerCase()}${stepLabel(step).slice(1)}.`;
+                this.stopped = true;
+            }
+        };
         try {
             // Begin as the exported demo begins: nothing remembered, at the first address.
             await this.host.clean();
             await page.goto(this.url);
             this.host.focus();
+            page.setDefaultTimeout(8000);
+
+            // The stages before the one asked for, with Playwright's own hands and no waiting.
+            for (let i = 0; i < from && !this.stopped; i++) {
+                for (let j = 0; j < groups[i].length && !this.stopped; j++) await run(i, j);
+            }
 
             // Underneath every feature, note when a hand fails to find its target.
-            let missed = false;
-            page.setDefaultTimeout(8000);
             undress = await dress(page, this.options, {
                 before: (hands) => hands.wrap(HANDS, async (it, go) => {
                     try { return await go(); } catch (error) { missed = true; throw error; }
                 }),
             });
 
-            for (let i = 0; i < groups.length && !this.stopped; i++) {
-                for (let j = 0; j < groups[i].length && !this.stopped; j++) {
-                    const step = groups[i][j];
-                    this.at = { stage: i, step: j, waiting: false };
-                    this.push();
-                    missed = false;
-                    try {
-                        await runStep(page, step, {
-                            typed: this.typed.get(step.id) || '',
-                            hold: (note) => holdForKey(page, keys, `By hand: ${note} · then press →`),
-                        });
-                        step.state = missed ? 'missed' : 'ok';
-                    } catch {
-                        // Without failing softly, this is where the exported demo would end.
-                        step.state = 'missed';
-                        if (!this.stopped) this.say = `Stopped: could not ${stepLabel(step).charAt(0).toLowerCase()}${stepLabel(step).slice(1)}.`;
-                        this.stopped = true;
-                    }
-                }
-                if (this.stopped) break;
+            for (let i = from; i <= to && !this.stopped; i++) {
+                for (let j = 0; j < groups[i].length && !this.stopped; j++) await run(i, j);
+                if (this.stopped || only) break;   // a stage played alone ends where it ends
                 if (instant) continue;   // played instantly, nothing waits
                 // Every stage ends waiting for the key, and so does the end of the demo.
                 this.at = { stage: i, step: groups[i].length, waiting: true };
