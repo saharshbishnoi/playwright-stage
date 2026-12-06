@@ -163,7 +163,17 @@ function stepList(steps, doing, into) {
         }
         if (!playing && editing !== step.id) {
             li.title = 'Press to change or remove, drag to move';
-            li.onclick = () => { editing = step.id; drawLeft(); };
+            li.onclick = () => {
+                editing = step.id;
+                drawLeft();
+                // The keyboard goes to the first thing that can be changed, at once: a moment
+                // later it could take the keyboard from a field already being typed in.
+                const first = $('list').querySelector('.edit input');
+                if (first) {
+                    first.focus();
+                    first.select();
+                }
+            };
             li.draggable = true;
             li.ondragstart = (e) => {
                 e.stopPropagation();
@@ -246,7 +256,6 @@ function stepEditor(step) {
     act('Remove step', () => { editing = null; send({ type: 'stepRemove', id: step.id }); drawLeft(); });
     act('Cancel', () => done(false));
     form.appendChild(acts);
-    setTimeout(() => { const first = form.querySelector('input'); if (first && editing === step.id) { first.focus(); first.select(); } });
     return form;
 }
 
