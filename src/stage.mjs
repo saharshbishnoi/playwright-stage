@@ -20,7 +20,7 @@
 // taken up again at the next start.
 import os from 'node:os';
 import path from 'node:path';
-import { ENV } from './env.mjs';
+import { envName, envPart } from './env.mjs';
 import { envNames, exportDemo, folderName } from './export.mjs';
 import { FEATURES, SETTINGS, defaults, dress, holdForKey } from './kit.mjs';
 import { recordPage } from './record-page.mjs';
@@ -58,7 +58,7 @@ function tidyStep(raw) {
     }
     if (raw.do === 'fill') {
         // A user name or a password is kept out of the recording: only which variable it is.
-        if (ENV.includes(raw.env)) step.env = raw.env;
+        if (envPart(raw.env)) step.env = raw.env;
         step.text = step.env ? '' : short(raw.text, 5000);
     }
     if (raw.do === 'select') step.value = short(raw.value, 500);
@@ -341,7 +341,10 @@ export class Stage {
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
             if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(this.tail.pop().id);
-            if (step.env) this.typed.set(step.id, short(event.text, 500));
+            if (step.env) {
+                step.env = this.#loginOf(step.env, short(event.text, 500));
+                this.typed.set(step.id, short(event.text, 500));
+            }
         } else if (step.do === 'select') {
             if (same && last.do === 'select') this.tail.pop();
         } else if (step.do === 'dblclick') {
@@ -350,6 +353,26 @@ export class Stage {
         }
         this.tail.push(step);
         this.push();
+    }
+
+    // Which login a user name or password belongs to: the recorder says only which of the
+    // two it is. A demo may sign in as more than one person, the first read from
+    // DEMO_USERNAME and DEMO_PASSWORD, the second from DEMO_USERNAME_2 and DEMO_PASSWORD_2,
+    // and so on (see env.mjs). A user name is the login whose user name it already is, as
+    // set in the environment or as typed earlier in this recording; one not met before is
+    // the first login that is free. A password goes with the user name before it.
+    #loginOf(name, text) {
+        const names = [...this.stages.flatMap((s) => s.steps), ...this.tail].filter((s) => s.env && envPart(s.env).what === 'USERNAME');
+        if (envPart(name).what === 'PASSWORD') return envName('PASSWORD', names.length ? envPart(names.at(-1).env).login : 1);
+        const set = (login) => process.env[envName('USERNAME', login)] || '';
+        const logins = Array.from({ length: 99 }, (unused, i) => i + 1);
+        const known = text && logins.find((login) => set(login) === text);
+        if (known) return envName('USERNAME', known);
+        const before = text && names.find((s) => this.typed.get(s.id) === text);
+        if (before) return before.env;
+        // Free: not another person's in this recording, and not set to somebody else.
+        const taken = new Set(names.map((s) => envPart(s.env).login));
+        return envName('USERNAME', logins.find((login) => !taken.has(login) && !set(login)) || 1);
     }
 
     // End a stage here: the steps since the last one become a stage with this name, and a

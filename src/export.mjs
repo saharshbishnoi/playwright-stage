@@ -4,6 +4,7 @@
 // (demo-helper.ts), and the few small files Playwright needs to run them, plus a README.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { envPart } from './env.mjs';
 import { FEATURES, helperSource } from './kit.mjs';
 import { quote, stepCode } from './steps.mjs';
 
@@ -16,9 +17,11 @@ export function folderName(name) {
 }
 
 // The recording: every step in order, with a pause at the end of each stage.
-// The environment variables a demo reads as it runs: its user name and password.
+// The environment variables a demo reads as it runs: the user name and password of each
+// login, the first login first and each user name before its password.
 export function envNames({ stages, tail }) {
-    return [...new Set([...stages.flatMap((s) => s.steps), ...tail].map((step) => step.env).filter(Boolean))].sort().reverse();
+    const place = (name) => { const part = envPart(name); return part ? part.login * 2 + (part.what === 'PASSWORD' ? 1 : 0) : 0; };
+    return [...new Set([...stages.flatMap((s) => s.steps), ...tail].map((step) => step.env).filter(Boolean))].sort((a, b) => place(a) - place(b));
 }
 
 function recording({ name, url, stages, tail }) {
@@ -102,7 +105,7 @@ This demo signs in. The user name and password are not saved in these files: the
 from the environment each time the demo runs, so set them first, in the same PowerShell window:
 
 \`\`\`powershell
-${env.map((name) => `$env:${name} = 'your ${name === 'DEMO_PASSWORD' ? 'password' : 'user name'}'`).join('\n')}
+${env.map((name) => `$env:${name} = 'your ${name.includes('PASSWORD') ? 'password' : 'user name'}'`).join('\n')}
 \`\`\`
 
 On a Mac or Linux: ${env.map((name) => `\`export ${name}='...'\``).join(' and ')}. If one is missing, the demo says so and stops before it starts.
