@@ -22,6 +22,16 @@ let view = null;         // what the app last told us to draw
 let tab = 'look';        // the open tab of the right panel
 const open = new Set();  // the stages whose steps are showing
 let asking = null;       // what the name being typed is for: { rename: id } or { add: true }
+let editing = null;      // the step being changed by hand
+let dragging = false;    // while a stage or a step is being dragged
+let drawn = '';          // what the stages panel last drew, to leave it alone when nothing in it has changed
+// While something is dragged, what shows only under the mouse is hidden, so nothing moves
+// beneath it. (A moment after the drag begins: a page that changes as a drag starts can
+// make the browser give the drag up.)
+const drag = (on) => {
+    dragging = on;
+    setTimeout(() => document.body.classList.toggle('dragging', dragging));
+};
 let picked = null;       // the stage picked with the right mouse button, for Play to play alone
 let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
 
@@ -132,14 +142,119 @@ addEventListener('keydown', (e) => {
 }, true);
 
 // The steps of a stage, as a short list.
-function stepList(steps, doing) {
+// `into` is the stage the steps belong to (0 for the steps since the last stage). Unless a
+// preview is playing, a step can be pressed to change it and dragged to another place.
+function stepList(steps, doing, into) {
+    const playing = view.mode === 'playing';
     const ol = make('ol');
-    steps.forEach((step, i) => ol.appendChild(make('li', i === doing ? 'doing' : step.state, step.label)));
+    steps.forEach((step, i) => {
+        const li = make('li', i === doing ? 'doing' : step.state);
+        if (!playing && editing === step.id) {
+            li.classList.add('editing');
+            li.appendChild(stepEditor(step));
+        } else {
+            li.appendChild(make('span', 'label', step.label));
+        }
+        if (!playing && editing !== step.id) {
+            li.title = 'Press to change or remove, drag to move';
+            li.onclick = () => { editing = step.id; drawLeft(); };
+            li.draggable = true;
+            li.ondragstart = (e) => {
+                e.stopPropagation();
+                drag(true);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(STEP, String(step.id));
+            };
+            li.ondragend = () => { drag(false); drawLeft(); };
+        }
+        if (!playing) {
+            // A step dropped on this one goes before it.
+            dropHere(li, STEP, (id) => send({ type: 'stepMove', id, to: into, before: step.id }));
+        }
+        ol.appendChild(li);
+    });
     return ol;
+}
+
+// What is being dragged is told by a kind of its own, so a step is never taken for a stage.
+const STEP = 'text/x-stage-step';
+const STAGE = 'text/x-stage-stage';
+// Let something of this kind be dropped on an element, which is marked while it is over it.
+function dropHere(el, kind, dropped) {
+    el.addEventListener('dragover', (e) => {
+        if (!e.dataTransfer.types.includes(kind)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        el.classList.add('over');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('drop', (e) => {
+        const id = Number(e.dataTransfer.getData(kind));
+        if (!id) return;
+        e.preventDefault();
+        e.stopPropagation();
+        drag(false);
+        el.classList.remove('over');
+        dropped(id);
+    });
+}
+
+// A step being changed by hand: the words it is found by, what it types (or chooses,
+// presses, opens), and a way to take it out. Enter saves, Esc leaves it as it was.
+function stepEditor(step) {
+    const form = make('div', 'edit');
+    form.dataset.step = step.id;
+    const box = (text, label) => {
+        const input = make('input');
+        input.type = 'text';
+        input.value = text;
+        input.placeholder = label;
+        input.title = label;
+        input.setAttribute('aria-label', label);
+        return input;
+    };
+    const find = step.find === null ? null : box(step.find, 'Found by these words');
+    const value = step.value === null ? null : box(step.value, 'What it types, chooses, presses or opens');
+    const done = (save) => {
+        if (editing !== step.id) return;
+        editing = null;
+        if (save) send({ type: 'stepEdit', id: step.id, find: find ? find.value : undefined, value: value ? value.value : undefined });
+        drawLeft();
+    };
+    for (const input of [find, value]) {
+        if (!input) continue;
+        input.onkeydown = (e) => {
+            if (e.key === 'Enter') done(true);
+            if (e.key === 'Escape') done(false);
+        };
+        form.appendChild(input);
+    }
+    const acts = make('div', 'acts');
+    const act = (text, press) => {
+        const b = make('button', 'act', text);
+        b.onclick = (e) => { e.stopPropagation(); press(); };
+        acts.appendChild(b);
+    };
+    if (find || value) act('Save', () => done(true));
+    act('Remove step', () => { editing = null; send({ type: 'stepRemove', id: step.id }); drawLeft(); });
+    act('Cancel', () => done(false));
+    form.appendChild(acts);
+    setTimeout(() => { const first = form.querySelector('input'); if (first && editing === step.id) { first.focus(); first.select(); } });
+    return form;
 }
 
 function drawLeft() {
     const playing = view.mode === 'playing';
+    if (playing) editing = null;
+    // While a step is being changed or something is being dragged, the list is left as it
+    // is: drawing it again would take the typing, or the thing being dragged, away.
+    if (dragging || (editing && $('list').querySelector(`.edit[data-step="${editing}"]`))) return;
+    // Nor is it drawn again when nothing it shows has changed: a press that began on a
+    // thing must end on the same thing to count.
+    const now = JSON.stringify([view.mode, view.url, view.stages, view.tail, view.at, picked, [...open], editing]);
+    if (now === drawn) return;
+    drawn = now;
     $('record').classList.toggle('live', view.mode === 'recording');
     $('record').title = view.mode === 'recording' ? 'Recording: press to pause' : 'Record';
     $('record').disabled = playing || !view.url;
@@ -177,8 +292,22 @@ function drawLeft() {
             thumb.appendChild(img);
         }
         thumb.appendChild(make('span', 'n', String(i + 1)));
-        thumb.title = 'Show or hide the steps';
+        thumb.title = 'Press to show or hide the steps, drag to move this stage';
         thumb.onclick = () => { if (open.has(stage.id)) open.delete(stage.id); else open.add(stage.id); drawLeft(); };
+        if (!playing) {
+            // Dragged by its picture, a stage goes before the stage it is dropped on (or
+            // last, dropped below them all). A step dropped on a stage goes to its end.
+            thumb.draggable = true;
+            thumb.ondragstart = (e) => {
+                drag(true);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(STAGE, String(stage.id));
+                e.dataTransfer.setDragImage(card, 24, 24);
+            };
+            thumb.ondragend = () => { drag(false); drawLeft(); };
+            dropHere(card, STAGE, (id) => send({ type: 'move', id, before: stage.id }));
+            dropHere(card, STEP, (id) => send({ type: 'stepMove', id, to: stage.id, before: null }));
+        }
         const meta = make('div', 'meta');
         const name = make('span', 'name', stage.name);
         name.title = 'Double-click to rename';
@@ -200,7 +329,7 @@ function drawLeft() {
             act('Remove', 'Take out this stage and its steps', () => send({ type: 'remove', id: stage.id }));
             card.appendChild(acts);
         }
-        if (now || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1));
+        if (now || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1, stage.id));
         list.appendChild(card);
         if (now) card.scrollIntoView({ block: 'nearest' });
     });
@@ -212,7 +341,8 @@ function drawLeft() {
         const meta = make('div', 'meta');
         meta.append(make('span', 'name', 'Not yet a stage'), make('span', 'count', atEnd && view.at.waiting ? 'press →' : ''));
         const hidden = Math.max(0, view.tail.length - 6);   // only the last few are shown
-        card.append(meta, stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1));
+        card.append(meta, stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1, 0));
+        if (!playing) dropHere(card, STEP, (id) => send({ type: 'stepMove', id, to: 0, before: null }));
         if (!playing) {
             const acts = make('div', 'acts');
             const undo = make('button', 'act', 'Undo last step');
@@ -236,6 +366,8 @@ function drawLeft() {
     }
     if (!playing) list.scrollTop = scrolled;
 }
+// A stage dropped below all the stages goes last.
+dropHere($('list'), STAGE, (id) => send({ type: 'move', id, before: null }));
 
 // --------------------------------------------------------------------------------------
 // The right panel: options in tabs, and export.
