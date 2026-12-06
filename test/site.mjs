@@ -1,0 +1,16 @@
+// A tiny website for the tests to record and play: the two pages in test/site.
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+
+export async function startSite() {
+    const server = http.createServer(async (request, response) => {
+        const name = request.url === '/about.html' ? 'about.html' : 'index.html';
+        response.setHeader('content-type', 'text/html; charset=utf-8');
+        response.end(await readFile(new URL(`./site/${name}`, import.meta.url)));
+    });
+    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+    return {
+        url: `http://127.0.0.1:${server.address().port}/`,
+        close: () => { server.closeAllConnections(); server.close(); },
+    };
+}
