@@ -103,8 +103,9 @@ Each is a switch in the right panel. The numbers start at the values the script 
 | Look | Click effect | The arrow dips and a thin ring spreads from the spot | ring colour #2EAD33 |
 | Look | Key badges | Shortcuts and named keys (Ctrl + K, Enter, Esc) show as key caps | stays 1400 ms |
 | Pace | Slow hands | Rest on a thing before pressing it; type key by key | rest 550 ms, 90 ms a key |
+| Pace | Instant | Everything at once, with no waiting at stages: for working on a recording. Starts switched off | |
 | Pace | Smooth scrolling | Scroll to things off screen instead of jumping | 700 ms a screen |
-| Run | Full screen | No address bar, no tabs, no banner | |
+| Pace | Full screen | No address bar, no tabs, no banner | |
 | Run | Arrow key stages | Wait at each stage for Right Arrow or Page Down | |
 | Run | Fail softly | A step that cannot find its target is skipped with a small note; do it by hand, press Right Arrow, carry on | looks for 5000 ms |
 
