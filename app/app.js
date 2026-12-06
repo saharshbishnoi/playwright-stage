@@ -10,6 +10,7 @@ const ICON = {
     record: 'M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z',
     play: 'M3 1.6v8.8l7.2-4.4z',
     stop: 'M2.5 2.5h7v7h-7z',
+    present: 'M1.5 2.2h9v6.4h-9zM2.7 3.4v4h6.6v-4zM4 9.4h4v1.1H4z',
     add: 'M5.4 2h1.2v3.4H10v1.2H6.6V10H5.4V6.6H2V5.4h3.4z',
     back: 'M7.6 1.8l.9.9L5.2 6l3.3 3.3-.9.9L3.4 6z',
     forward: 'M4.4 1.8l-.9.9L6.8 6 3.5 9.3l.9.9L8.6 6z',
@@ -71,6 +72,7 @@ $('address').onkeydown = (e) => {
 $('record').onclick = () => send({ type: 'record' });
 $('play').onclick = () => send({ type: 'play' });
 $('stop').onclick = () => send({ type: 'stop' });
+$('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
 
 // Show the name box, ready to type in.
@@ -106,6 +108,8 @@ addEventListener('keydown', (e) => {
     } else if (view && view.mode === 'playing' && (e.key === 'ArrowRight' || e.key === 'PageDown')) {
         e.preventDefault();
         send({ type: 'advance' });
+    } else if (view && view.presenting && e.key === 'Escape') {
+        send({ type: 'stop' });   // Esc ends a presentation
     }
 }, true);
 
@@ -123,6 +127,7 @@ function drawLeft() {
     $('record').disabled = playing || !view.url;
     $('play').disabled = playing || !view.url;
     $('stop').disabled = !playing;
+    $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
 
     const list = $('list');
@@ -267,7 +272,15 @@ function drawRight(changedTab) {
             input.setAttribute('aria-label', 'Name');
             input.onchange = () => send({ type: 'name', name: input.value.trim() });
             field.append(make('label', '', 'Name'), input);
-            body.append(field, make('div', 'say', `Exports go to ${view.exportsTo}`));
+            // Keep the demo in a file, to open again another day.
+            const pair = make('div', 'pair');
+            const openIt = make('button', 'small', 'Open\u2026');
+            openIt.onclick = () => send({ type: 'load' });
+            const saveIt = make('button', 'small', 'Save\u2026');
+            saveIt.disabled = !view.url;
+            saveIt.onclick = () => send({ type: 'save' });
+            pair.append(openIt, saveIt);
+            body.append(field, pair, make('div', 'say', `Exports go to ${view.exportsTo}`));
 
             // Sign-in details are read from the environment each time the demo runs.
             const env = make('div', 'env');
@@ -316,6 +329,7 @@ function drawBar() {
 // --------------------------------------------------------------------------------------
 on('view', (next) => {
     view = next;
+    document.body.classList.toggle('presenting', view.presenting);
     drawBar();
     drawLeft();
     drawRight(false);

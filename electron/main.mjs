@@ -5,19 +5,22 @@
 // so a preview behaves as the demo will. Playwright reaches the stage through the browser's
 // debugging port, which is opened on this computer only, on a number chosen afresh each
 // time, and closes with the app.
-import { app, BrowserWindow, ipcMain, Menu, shell, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 import { Stage } from '../src/stage.mjs';
 
+const FILES = [{ name: 'Playwright Stage demo', extensions: ['json'] }];
+// The text of a saved demo, or nothing if the file is not there or too big to be one.
+const readDemo = (file) => (existsSync(file) && statSync(file).size < 50e6 ? readFileSync(file, 'utf8') : '');
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
 
 // What was asked for on the command line: an address to open, and where exports go.
-//     playwright-stage [address] [--out <folder>]
+//     playwright-stage [address or saved demo] [--out <folder>]
 let first = '';
 let out;
 const args = process.argv.slice(app.isPackaged ? 1 : 2);
@@ -85,6 +88,7 @@ async function start() {
             show(shown) {
                 if (!alive()) return;
                 view.setVisible(Boolean(shown.url));
+                view.setBorderRadius(shown.presenting ? 0 : 12);
                 win.webContents.send('view', shown);
             },
             async picture() {
@@ -94,6 +98,21 @@ async function start() {
             clean: () => view.webContents.session.clearStorageData(),
             focus: () => { if (alive()) view.webContents.focus(); },
             reveal: (folder) => shell.openPath(folder),
+            fullScreen: (on) => { if (alive()) win.setFullScreen(on); },
+            // Saving and opening go through the computer's own file windows, so it is the
+            // person at the keyboard, never a page, who says which file.
+            async save(text, name) {
+                const { canceled, filePath } = await dialog.showSaveDialog(win, {
+                    title: 'Save demo', defaultPath: path.join(app.getPath('documents'), `${name}.stage.json`), filters: FILES,
+                });
+                if (canceled || !filePath) return '';
+                writeFileSync(filePath, text);
+                return filePath;
+            },
+            async open() {
+                const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Open demo', properties: ['openFile'], filters: FILES });
+                return canceled || !filePaths[0] ? '' : readDemo(filePaths[0]);
+            },
         },
     });
     await stage.attach();
@@ -116,6 +135,11 @@ async function start() {
     // kept from the site, and the panels are asked to take a name.
     view.webContents.on('before-input-event', (event, input) => {
         if (input.type !== 'keyDown') return;
+        if (input.key === 'Escape' && stage.presenting) {
+            event.preventDefault();   // Esc ends a presentation
+            stage.stop();
+            return;
+        }
         if (input.key === 'Insert' || (input.alt && input.code === 'KeyS')) {
             event.preventDefault();
             if (stage.mode !== 'playing') {
@@ -130,7 +154,9 @@ async function start() {
         app.quit();
     });
     await win.loadFile(here('../app/index.html'));
-    if (first) stage.handle({ type: 'open', url: first });
+    // A saved demo named on the command line (or dropped on the app) is opened; anything else is an address.
+    if (/\.json$/i.test(first) && existsSync(first)) stage.load(readDemo(first));
+    else if (first) stage.handle({ type: 'open', url: first });
 }
 
 app.on('window-all-closed', () => app.quit());
