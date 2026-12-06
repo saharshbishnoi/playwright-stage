@@ -1,0 +1,83 @@
+// The app in its real window: Electron is started, the test site is used on the stage with
+// real mouse and key events, Insert names a stage, the preview plays and the demo exports.
+//
+// It is skipped where there is no screen to open a window on, or before Electron has been
+// fetched (which the first `npm start` does).
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { _electron } from 'playwright';
+import { startSite } from './site.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const fetched = existsSync(path.join(root, 'node_modules', 'electron', 'path.txt'));
+const screen = process.platform !== 'linux' || Boolean(process.env.DISPLAY);
+const skip = !fetched ? 'Electron has not been fetched yet' : !screen ? 'there is no screen' : false;
+
+test('record, name a stage with Insert, preview and export, in the real window', { skip }, async () => {
+    const site = await startSite();
+    const out = await mkdtemp(path.join(os.tmpdir(), 'stage-electron-'));
+    // As root (in a container) the browser's sandbox cannot start; nowhere else is it turned off.
+    const args = [root, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, site.url];
+    const app = await _electron.launch({ args });
+    try {
+        await app.firstWindow();
+        const find = async (start) => {
+            for (let tries = 0; tries < 150; tries++) {
+                const found = app.windows().find((one) => one.url().startsWith(start));
+                if (found) return found;
+                await new Promise((again) => setTimeout(again, 100));
+            }
+            throw new Error(`no window showing ${start}`);
+        };
+        const panels = await find('file:');
+        const onStage = await find(site.url);
+        await panels.getByText('Use the site as you would').waitFor();
+        await panels.waitForFunction((url) => document.getElementById('address').value === url, site.url);   // the bar shows where the stage is
+
+        // Real input on the stage, sent through Electron as the mouse and keyboard send it.
+        const input = (events) => app.evaluate(async ({ BrowserWindow }, list) => {
+            const view = BrowserWindow.getAllWindows()[0].contentView.children[0];
+            for (const event of list) {
+                view.webContents.sendInputEvent(event);
+                await new Promise((next) => setTimeout(next, 40));
+            }
+        }, events);
+        const field = await onStage.getByPlaceholder('What do we need?').boundingBox();
+        const at = { x: Math.round(field.x + 30), y: Math.round(field.y + 10), button: 'left', clickCount: 1 };
+        await input([{ type: 'mouseDown', ...at }, { type: 'mouseUp', ...at }, ...[...'milk'].map((keyCode) => ({ type: 'char', keyCode }))]);
+        await input([{ type: 'keyDown', keyCode: 'Enter' }, { type: 'char', keyCode: '\r' }, { type: 'keyUp', keyCode: 'Enter' }]);
+        await panels.getByText('Press Enter').waitFor();
+
+        // Insert on the stage: the key is kept from the site, and the name box opens in the panel.
+        await input([{ type: 'keyDown', keyCode: 'Insert' }, { type: 'keyUp', keyCode: 'Insert' }]);
+        await panels.locator('#ask.on').waitFor();
+        await panels.locator('#ask').fill('Add milk');
+        await panels.locator('#ask').press('Enter');
+        await panels.locator('.card .name', { hasText: 'Add milk' }).waitFor();
+        await panels.locator('.thumb img').waitFor();   // the card has a picture of the stage
+
+        // Preview: it waits at the stage, then at the end, for Right Arrow.
+        await panels.locator('#play').click();
+        await panels.locator('.card.now .count', { hasText: 'press' }).waitFor({ timeout: 30000 });
+        assert.deepEqual(await panels.locator('.card.now li').evaluateAll((items) => items.map((li) => li.className)), ['ok', 'ok']);
+        await panels.keyboard.press('ArrowRight');
+        await panels.getByText('The end').waitFor();
+        await panels.keyboard.press('ArrowRight');
+        await panels.locator('#play:not([disabled])').waitFor();
+
+        await panels.locator('#export').click();
+        await panels.getByText('Saved to').waitFor();
+        const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
+        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('milk'\);/);
+        assert.match(spec, /\/\/ Stage 1: Add milk/);
+    } finally {
+        await app.close();
+        site.close();
+        await rm(out, { recursive: true, force: true });
+    }
+});
