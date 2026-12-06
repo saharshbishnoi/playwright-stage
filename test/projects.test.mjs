@@ -6,33 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Projects } from '../src/projects.mjs';
-import { Stage } from '../src/stage.mjs';
+import { standIn as stand } from './stand-in.mjs';
 
 let folder;
 before(async () => { folder = await mkdtemp(path.join(os.tmpdir(), 'stage-projects-')); });
 after(() => rm(folder, { recursive: true, force: true }));
 
-// A stage with a page that goes nowhere. `did` passes on something done on the page, as
-// the recorder inside a real page would.
-async function standIn(projects) {
-    const frame = {};
-    const page = {
-        went: [],
-        exposeBinding: async (name, saw) => { page.saw = saw; },
-        addInitScript: async () => {},
-        on() {},
-        mainFrame: () => frame,
-        goto: async (url) => { page.went.push(url); },
-        evaluate: async () => {},
-    };
-    const stage = new Stage({
-        projects,
-        out: path.join(folder, 'exports'),
-        host: { page, show() {}, picture: async () => '', clean: async () => {}, focus() {}, reveal() {}, fullScreen() {} },
-    });
-    await stage.attach();
-    return { stage, page, did: (event) => page.saw({ page, frame }, event) };
-}
+const standIn = (projects) => stand({ projects, out: path.join(folder, 'exports') });
 const click = (text) => ({ do: 'click', target: { by: 'text', text } });
 
 test('the folder of projects keeps, lists, reads and removes', async () => {
