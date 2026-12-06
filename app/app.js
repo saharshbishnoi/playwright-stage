@@ -626,6 +626,7 @@ function drawBar() {
 on('view', (next) => {
     view = next;
     document.body.classList.toggle('presenting', view.presenting);
+    document.body.classList.toggle('recording', view.mode === 'recording' && !view.presenting);   // a green edge round the stage
     drawBar();
     drawSizes();
     drawLeft();
