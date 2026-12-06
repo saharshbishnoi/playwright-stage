@@ -77,6 +77,15 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.keyboard.press('ArrowRight');
         await panels.locator('#play:not([disabled])').waitFor();
 
+        // A stage picked with the right mouse button is played alone: it does not wait at its end.
+        await panels.locator('.card', { hasText: 'Add milk' }).click({ button: 'right' });
+        await panels.locator('.card.picked').waitFor();
+        await panels.locator('#play').click();
+        await panels.locator('#stop:not([disabled])').waitFor();
+        await panels.locator('#play:not([disabled])').waitFor({ timeout: 30000 });   // nothing was pressed: it ended by itself
+        await panels.locator('.card', { hasText: 'Add milk' }).click({ button: 'right' });
+        assert.equal(await panels.locator('.card.picked').count(), 0, 'picked again, it is let go');
+
         await panels.locator('#export').click();
         await panels.getByText('Saved to').waitFor();
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
