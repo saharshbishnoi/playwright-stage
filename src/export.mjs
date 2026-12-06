@@ -2,11 +2,12 @@
 //
 // The folder holds the recording (demo.spec.ts), the helper with only the chosen features
 // (demo-helper.ts), and the few small files Playwright needs to run them, plus a README.
+import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { envPart } from './env.mjs';
 import { FEATURES, helperSource } from './kit.mjs';
-import { quote, stepCode } from './steps.mjs';
+import { keyWords, quote, randomKey, stepCode } from './steps.mjs';
 
 // The version of Playwright the export asks for: the one this app is built on.
 const PLAYWRIGHT = '1.65.2';
@@ -26,13 +27,28 @@ export function envNames({ stages, tail }) {
 
 function recording({ name, url, stages, tail }) {
     const env = envNames({ stages, tail });
+    // The random keys the demo types, each made once at the start of a run: key1, key2 and so on.
+    const keys = new Map();
+    for (const step of [...stages.flatMap((s) => s.steps), ...tail]) {
+        if (step.random && !keys.has(step.random.id)) keys.set(step.random.id, { ...step.random, name: `key${keys.size + 1}` });
+    }
+    const keyName = (key) => keys.get(key.id).name;
     const lines = [
         `// ${name}: recorded with Playwright Stage.`,
         '// Each `await page.pause();` ends a stage: the demo waits there until you press Right Arrow.',
         ...(env.length ? [`// ${env.join(' and ')} are not written here: they are read as the demo runs (see README.md).`] : []),
         "import { test } from './demo-helper';",
         '',
+        ...(keys.size ? [
+            ...commentAbove(randomKey),
+            `${randomKey.toString().replace('(kind, length)', '(kind: string, length: number)')}`,
+            '',
+        ] : []),
         `test(${quote(name)}, async ({ page }) => {`,
+        ...(keys.size ? [
+            '    // Made afresh each run, so the demo never meets what an earlier run left behind.',
+            ...[...keys.values()].map((key) => `    const ${key.name} = randomKey(${quote(key.kind)}, ${key.length});   // ${keyWords(key)}`),
+        ] : []),
         ...(env.length ? [
             `    for (const name of [${env.map(quote).join(', ')}]) {`,
             '        if (!process.env[name]) throw new Error(`Set ${name} before running the demo: see README.md`);',
@@ -42,13 +58,22 @@ function recording({ name, url, stages, tail }) {
     ];
     stages.forEach((stage, i) => {
         lines.push('', `    // Stage ${i + 1}: ${stage.name}`);
-        for (const step of stage.steps) lines.push(`    ${stepCode(step)}`);
+        for (const step of stage.steps) lines.push(`    ${stepCode(step, { keyName })}`);
         lines.push('    await page.pause();');
     });
     lines.push('', '    // The end: the last screen stays until you press Right Arrow.');
-    for (const step of tail) lines.push(`    ${stepCode(step)}`);
+    for (const step of tail) lines.push(`    ${stepCode(step, { keyName })}`);
     lines.push('    await page.pause();', '});', '');
     return lines.join('\n');
+}
+
+// The comment written above a function in steps.mjs, to go with it into the recording.
+function commentAbove(fn) {
+    const text = readFileSync(new URL('./steps.mjs', import.meta.url), 'utf8');
+    const above = text.slice(0, text.indexOf(`export ${fn.toString().split('\n')[0]}`)).trimEnd().split('\n');
+    const lines = [];
+    while (above.length && above.at(-1).startsWith('//')) lines.unshift(above.pop());
+    return lines;
 }
 
 const CONFIG = `// How Playwright runs the demo: one browser, one at a time, with no time limit,
