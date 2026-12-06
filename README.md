@@ -93,6 +93,14 @@ the order. With a stage's steps showing, press a step to change the words its ta
 found by and what it types (or chooses, presses, opens), or to take the step out; drag a
 step to another place, in its own stage or another.
 
+**Record a step or a stage again.** Put the site where the step happens (by hand, or by
+playing the stages before it one at a time), press the step and choose **Record again**:
+what you do next on the site takes that step's place, where it stands, however many
+steps it comes to. **Done** keeps it; **Cancel** puts back what was there. **Record again**
+on a stage card does the same for all of that stage's steps, and gives the card a new
+picture when you finish; Insert says Done. Recording goes back to how it was afterwards:
+paused if it was paused.
+
 **A random key** is for a demo that makes something new each time: an order number, an
 email address, a name that must not be taken. While recording, click into the field on
 the stage and press **123** (digits) or **abc** (letters and digits) under the stages,
