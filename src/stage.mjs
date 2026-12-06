@@ -74,6 +74,17 @@ function tidyStep(raw) {
     return step;
 }
 
+// What of a step can be changed by hand in the stages panel: the words its target is found
+// by (`find`), and what it types, chooses, presses, opens or asks for (`value`). A user
+// name or password has no value to change: it is not in the recording.
+function editable(step) {
+    const value = { fill: step.env ? null : step.text, select: step.value, press: step.key, goto: step.url, handover: step.note }[step.do];
+    return {
+        find: step.target ? (step.target.by === 'role' ? step.target.name : step.target.text) : null,
+        value: value ?? null,
+    };
+}
+
 export class Stage {
     // host: the window around the stage (see the top of this file)
     // out:  the folder exports are written under
@@ -131,7 +142,7 @@ export class Stage {
     // What the panels are told.
     // ----------------------------------------------------------------------------------
     view() {
-        const shown = (steps) => steps.map((step) => ({ label: stepLabel(step), state: step.state || '' }));
+        const shown = (steps) => steps.map((step) => ({ id: step.id, label: stepLabel(step), state: step.state || '', ...editable(step) }));
         return {
             mode: this.mode,
             name: this.name,
@@ -209,6 +220,23 @@ export class Stage {
                 break;
             case 'remove':
                 if (stage && !playing) this.stages.splice(this.stages.indexOf(stage), 1);
+                break;
+            case 'move':
+                // Put a stage before another, or last. Its steps go with it.
+                if (stage && !playing && message.before !== stage.id) {
+                    this.stages.splice(this.stages.indexOf(stage), 1);
+                    const before = this.stages.findIndex((s) => s.id === message.before);
+                    this.stages.splice(before < 0 ? this.stages.length : before, 0, stage);
+                }
+                break;
+            case 'stepRemove':
+                if (!playing) this.#takeStep(message.id);
+                break;
+            case 'stepMove':
+                if (!playing) this.#moveStep(message.id, message.to, message.before);
+                break;
+            case 'stepEdit':
+                if (!playing) this.#editStep(message.id, message);
                 break;
             case 'undo':
                 if (!playing) this.tail.pop();
@@ -288,6 +316,54 @@ export class Stage {
                 return;
         }
         this.push();
+    }
+
+    // Where a step is: the list it is in (a stage's steps, or the steps since the last
+    // stage) and its place in that list.
+    #findStep(id) {
+        for (const list of [...this.stages.map((s) => s.steps), this.tail]) {
+            const at = list.findIndex((step) => step.id === id);
+            if (at >= 0) return { list, at, step: list[at] };
+        }
+        return null;
+    }
+
+    // Take a step out of the recording. Gives back the step, or nothing if there is none.
+    #takeStep(id) {
+        const found = this.#findStep(id);
+        if (!found) return null;
+        found.list.splice(found.at, 1);
+        this.typed.delete(id);
+        return found.step;
+    }
+
+    // Put a step somewhere else: in the stage `to` (anything else is the steps since the
+    // last stage), before the step `before` or at the end.
+    #moveStep(id, to, before) {
+        if (id === before || !this.#findStep(id)) return;
+        const kept = this.typed.get(id);
+        const step = this.#takeStep(id);
+        if (kept !== undefined) this.typed.set(id, kept);
+        const into = this.stages.find((s) => s.id === to);
+        const list = into ? into.steps : this.tail;
+        const at = list.findIndex((one) => one.id === before);
+        list.splice(at < 0 ? list.length : at, 0, step);
+    }
+
+    // Change a step by hand: the words its target is found by, and what it types, chooses,
+    // presses, opens or asks for. The changed step is checked like any step from outside,
+    // and one that would no longer be a step is left as it was.
+    #editStep(id, { find, value }) {
+        const found = this.#findStep(id);
+        if (!found) return;
+        const { id: same, state, ...raw } = structuredClone(found.step);
+        if (typeof find === 'string' && find.trim() && raw.target) raw.target[raw.target.by === 'role' ? 'name' : 'text'] = find.trim();
+        if (typeof value === 'string') {
+            const part = { fill: raw.env ? '' : 'text', select: 'value', press: 'key', goto: 'url', handover: 'note' }[raw.do];
+            if (part && (value.trim() || part === 'text')) raw[part] = part === 'text' ? value : value.trim();
+        }
+        const step = tidyStep(raw);
+        if (step) found.list[found.at] = { id, ...step };
     }
 
     // Change one of the numbers, keeping it within its bounds.
@@ -495,13 +571,17 @@ export class Stage {
         if (!this.project && !this.stages.length && !this.tail.length) return;
         const text = JSON.stringify(this.saved(), null, 4);
         if (text === this.kept) return;
+        // The panels are told only if the list of projects has changed: a new one, or another name.
+        const listed = `${this.project} ${this.name} ${this.url}`;
         try {
             this.project = this.projects.keep(this.project, text, { name: this.name, url: this.url });
             this.kept = text;
         } catch (error) {
             this.say = `Could not keep this project: ${error.message}`;
         }
-        if (!this.closing) this.host.show(this.view());   // the list of projects has changed
+        const changed = listed !== this.listed || !listed.startsWith(`${this.project} `) || this.say.startsWith('Could not keep');
+        this.listed = `${this.project} ${this.name} ${this.url}`;
+        if (changed && !this.closing) this.host.show(this.view());
     }
 
     // Take up the project that was used last, if there is one.
