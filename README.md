@@ -19,8 +19,8 @@ are on the [releases page](https://github.com/saharshbishnoi/playwright-stage/re
 
 | System | What to do |
 |---|---|
-| Windows | Unzip `Playwright Stage-Windows-x64.zip` and double-click `Playwright Stage.exe` |
-| Linux | Unzip `Playwright Stage-Linux-x64.zip` and run `playwright-stage` |
+| Windows | Unzip `Playwright.Stage-Windows-x64.zip` and double-click `Playwright Stage.exe` |
+| Linux | Unzip `Playwright.Stage-Linux-x64.zip` and run `playwright-stage` |
 | Mac | Build it on the Mac: see "Making the standalone app" below |
 
 The app is not signed by a publisher, so Windows shows "Windows protected your PC" the
