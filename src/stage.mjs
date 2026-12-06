@@ -272,8 +272,9 @@ export class Stage {
                 this.#set(message.key, message.value);
                 break;
             case 'play':
-                // Not waited for: it lasts as long as the preview. With a stage named, that stage alone.
-                this.play({ only: stage || null });
+                // Not waited for: it lasts as long as the preview. With a stage named, that stage
+                // alone; a stage named that is not there plays nothing, never the whole demo.
+                if (message.id === undefined || stage) this.play({ only: stage || null });
                 return;
             case 'present':
                 // The demo itself: full screen, nothing but the site, played from the start.
@@ -532,9 +533,9 @@ export class Stage {
     // ----------------------------------------------------------------------------------
     // Preview: play the demo on the stage, with the chosen features, as it will be presented.
     //
-    // `only` is a stage to play alone, for working on it. The stages before it are run
-    // straight through first, plainly and at once, so the site is where that stage begins;
-    // then the stage is played as it will be presented, and the preview ends where it ends.
+    // `only` is a stage to play alone, for working on it: just its steps, on the site as
+    // it is now. Nothing is cleared, nothing before it is played, and the preview ends
+    // where the stage ends, so the next stage can be played from there in its turn.
     //
     // `shots` is for pictures and video (see film): its `begin` is called as each stage
     // begins and its `end` as each ends, in place of waiting there for the key.
@@ -580,16 +581,14 @@ export class Stage {
             }
         };
         try {
-            // Begin as the exported demo begins: nothing remembered, at the first address.
-            await this.host.clean();
-            await page.goto(this.url);
+            // The whole demo begins as the exported demo begins: nothing remembered, at the
+            // first address. A stage played alone begins where the site is.
+            if (!only) {
+                await this.host.clean();
+                await page.goto(this.url);
+            }
             this.host.focus();
             page.setDefaultTimeout(8000);
-
-            // The stages before the one asked for, with Playwright's own hands and no waiting.
-            for (let i = 0; i < from && !this.stopped; i++) {
-                for (let j = 0; j < groups[i].length && !this.stopped; j++) await run(i, j);
-            }
 
             // Underneath every feature, note when a hand fails to find its target.
             undress = await dress(page, this.options, {
