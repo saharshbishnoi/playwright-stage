@@ -10,6 +10,8 @@
 //     host.focus()         give the stage the keyboard
 //     host.reveal(folder)  open a folder in the computer's file manager
 //     host.env()           read sign-in details from the .env file again; says which file (see env.mjs)
+//     host.snap(file)      write a picture of the stage, as it is now, to a file
+//     host.film(file)      film the stage into a file, until the function it gives back is called
 //
 // The panels only draw the `view` they are sent and send back messages such as
 // { type: 'addStage', name }. Each message is checked before it is acted on, and none can
@@ -18,6 +20,7 @@
 // Given somewhere to keep projects (see projects.mjs), the demo on the stage is a project:
 // it is kept a moment after each change, with no Save to press, and the one used last is
 // taken up again at the next start.
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { envName, envPart } from './env.mjs';
@@ -275,6 +278,9 @@ export class Stage {
             case 'export':
                 if (!playing) return this.export();
                 break;
+            case 'film':
+                this.film();   // not waited for: it lasts as long as the demo
+                return;
             case 'reveal':
                 if (this.exported) this.host.reveal(this.exported);
                 return;
@@ -394,8 +400,11 @@ export class Stage {
     // `only` is a stage to play alone, for working on it. The stages before it are run
     // straight through first, plainly and at once, so the site is where that stage begins;
     // then the stage is played as it will be presented, and the preview ends where it ends.
+    //
+    // `shots` is for pictures and video (see film): it is called at the end of each stage,
+    // in place of waiting there for the key.
     // ----------------------------------------------------------------------------------
-    async play({ only = null } = {}) {
+    async play({ only = null, shots = null } = {}) {
         if (this.mode === 'playing' || !this.url || this.closing) return;
         const { page } = this;
         const keys = this.options.settings.keys;
@@ -406,7 +415,7 @@ export class Stage {
         for (const step of groups.flat()) step.state = '';
         this.mode = 'playing';
         this.stopped = false;
-        this.say = '';
+        this.say = shots ? 'Taking pictures and filming: the demo plays once through.' : '';
         this.readEnv();   // sign-in details are read live, from the file as from the environment
         this.at = { stage: 0, step: 0, waiting: false };
         this.push();
@@ -453,6 +462,10 @@ export class Stage {
             for (let i = from; i <= to && !this.stopped; i++) {
                 for (let j = 0; j < groups[i].length && !this.stopped; j++) await run(i, j);
                 if (this.stopped || only) break;   // a stage played alone ends where it ends
+                if (shots) {
+                    await shots(i);
+                    continue;
+                }
                 if (instant) continue;   // played instantly, nothing waits
                 // Every stage ends waiting for the key, and so does the end of the demo.
                 this.at = { stage: i, step: groups[i].length, waiting: true };
@@ -574,6 +587,53 @@ export class Stage {
         if (this.mode !== 'playing') return;
         this.stopped = true;
         await this.#pressMoveOn();
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Pictures and video: the whole demo played once from the start, as it will be presented
+    // but with nobody at the keys. Each stage is held for a moment and a picture of it
+    // taken, and the stage is filmed from the first step to the last. They go in the folder
+    // the export goes to: pictures/01 Name.png and so on, and demo.webm.
+    // ----------------------------------------------------------------------------------
+    async film() {
+        if (this.mode === 'playing' || !this.url || this.closing || !this.host.film) return;
+        const folder = path.join(this.out, folderName(this.name));
+        const pictures = path.join(folder, 'pictures');
+        const names = [...this.stages.map((s) => s.name), 'The end'];
+        // How long a stage is held: half before its picture, for the screen to settle, and half after.
+        const beat = this.options.features.instant ? 0 : 1400 / (Number(this.options.settings.pace) || 1);
+        let taken = 0;
+        let filmed = false;
+        try {
+            await mkdir(pictures, { recursive: true });
+            // Pictures from the last time would be mixed in with these: they go first.
+            for (const file of await readdir(pictures)) {
+                if (/^\d\d .*\.png$/.test(file)) await rm(path.join(pictures, file), { force: true });
+            }
+            const stop = await this.host.film(path.join(folder, 'demo.webm'));
+            try {
+                await this.play({
+                    shots: async (i) => {
+                        await this.page.waitForTimeout(beat / 2).catch(() => {});
+                        // The end is a picture of its own only if something happens after the last stage.
+                        if (i < this.stages.length || this.tail.length || !this.stages.length) {
+                            await this.host.snap(path.join(pictures, `${String(i + 1).padStart(2, '0')} ${folderName(names[i])}.png`));
+                            taken++;
+                        }
+                        await this.page.waitForTimeout(beat / 2).catch(() => {});
+                    },
+                });
+            } finally {
+                filmed = await stop();
+            }
+            this.exported = folder;
+            // What a preview that stopped early had to say comes first.
+            const saved = `Saved ${taken} picture${taken === 1 ? '' : 's'}${filmed ? ' and a video' : ''} to ${folder}`;
+            this.say = this.say.startsWith('Stopped') ? `${this.say} ${saved}` : saved;
+        } catch (error) {
+            this.say = `Could not save pictures and video to ${folder}: ${error.message.split('\n')[0]}`;
+        }
+        this.push();
     }
 
     // ----------------------------------------------------------------------------------
