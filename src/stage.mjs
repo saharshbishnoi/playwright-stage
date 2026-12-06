@@ -13,6 +13,10 @@
 // The panels only draw the `view` they are sent and send back messages such as
 // { type: 'addStage', name }. Each message is checked before it is acted on, and none can
 // name a file or a command.
+//
+// Given somewhere to keep projects (see projects.mjs), the demo on the stage is a project:
+// it is kept a moment after each change, with no Save to press, and the one used last is
+// taken up again at the next start.
 import os from 'node:os';
 import path from 'node:path';
 import { envNames, exportDemo, folderName } from './export.mjs';
@@ -69,10 +73,14 @@ function tidyStep(raw) {
 export class Stage {
     // host: the window around the stage (see the top of this file)
     // out:  the folder exports are written under
-    constructor({ host, out = path.join(os.homedir(), 'Playwright Stage') }) {
+    // projects: where projects are kept; without it nothing is kept between starts
+    constructor({ host, out = path.join(os.homedir(), 'Playwright Stage'), projects = null }) {
         this.host = host;
         this.page = host.page;
         this.out = out;
+        this.projects = projects;
+        this.project = '';         // the id the demo is kept under, once it is kept
+        this.kept = '';            // the demo as it was last kept, to tell when it has changed
 
         this.mode = 'idle';        // idle, recording or playing
         this.name = 'My demo';
@@ -89,10 +97,12 @@ export class Stage {
         this.nextId = 1;
     }
 
-    // The window is going: stop whatever is under way and draw nothing more.
+    // The window is going: stop whatever is under way, draw nothing more, and keep the
+    // project as it now is.
     close() {
         this.closing = true;
         this.stopped = true;
+        this.keep();
     }
 
     // Start watching the page: the recorder is put into every page it shows from now on.
@@ -127,11 +137,21 @@ export class Stage {
             say: this.say,
             exported: Boolean(this.exported),
             presenting: this.presenting,
+            // The projects kept, the one used last first, and which of them is on the stage.
+            project: this.project,
+            projects: this.projects ? this.projects.list() : null,
+            projectsIn: this.projects ? this.projects.folder : '',
         };
     }
 
     push() {
-        if (!this.closing) this.host.show(this.view());
+        if (this.closing) return;
+        // Whatever changed, the project is kept a moment later: once for a run of changes.
+        if (this.projects && !this.keeping) {
+            this.keeping = setTimeout(() => this.keep(), 400);
+            this.keeping.unref();   // a wait to keep is no reason for the app to stay open
+        }
+        this.host.show(this.view());
     }
 
     // ----------------------------------------------------------------------------------
@@ -222,6 +242,23 @@ export class Stage {
                 if (!playing) {
                     const text = await this.host.open();
                     if (text) await this.load(text);
+                }
+                break;
+            case 'project':
+                // Take up another project. The one on the stage is kept first (see load).
+                if (!playing && this.projects && message.id !== this.project) {
+                    const text = this.projects.read(short(message.id, 20));
+                    if (text) return this.load(text, short(message.id, 20));
+                }
+                break;
+            case 'newProject':
+                if (!playing && this.projects) return this.fresh();
+                break;
+            case 'removeProject':
+                if (!playing && this.projects) {
+                    const onStage = message.id === this.project;
+                    this.projects.remove(short(message.id, 20));
+                    if (onStage) return this.fresh(false);   // there is nothing left of it to keep
                 }
                 break;
             case 'export':
@@ -387,6 +424,52 @@ export class Stage {
     // Saving and opening.
     // ----------------------------------------------------------------------------------
 
+    // Keep the demo as a project, if it has changed since it was last kept. A project
+    // begins with the first thing recorded: opening an address and leaving keeps nothing.
+    keep() {
+        clearTimeout(this.keeping);
+        this.keeping = null;
+        if (!this.projects || !this.url || this.mode === 'playing') return;
+        if (!this.project && !this.stages.length && !this.tail.length) return;
+        const text = JSON.stringify(this.saved(), null, 4);
+        if (text === this.kept) return;
+        try {
+            this.project = this.projects.keep(this.project, text, { name: this.name, url: this.url });
+            this.kept = text;
+        } catch (error) {
+            this.say = `Could not keep this project: ${error.message}`;
+        }
+        if (!this.closing) this.host.show(this.view());   // the list of projects has changed
+    }
+
+    // Take up the project that was used last, if there is one.
+    async resume() {
+        const last = this.projects?.list()[0];
+        if (last) await this.load(this.projects.read(last.id), last.id);
+    }
+
+    // A new project: nothing recorded, nowhere opened, every option as it starts. The one
+    // on the stage is kept first, unless it has just been removed.
+    async fresh(keepFirst = true) {
+        if (keepFirst) this.keep();
+        this.project = '';
+        this.kept = '';
+        this.name = 'My demo';
+        this.url = '';
+        this.stages = [];
+        this.tail = [];
+        this.options = defaults();
+        this.typed.clear();
+        this.exported = '';
+        this.mode = 'idle';
+        this.say = '';
+        this.push();
+        // The stage starts signed out and at nothing, as it does when the app starts.
+        await Promise.resolve().then(() => this.host.clean()).catch(() => {});
+        await this.page.goto('about:blank').catch(() => {});
+        this.push();
+    }
+
     // The demo as it is saved to a file. What was typed to sign in is not in it.
     saved() {
         const plain = (steps) => steps.map(({ id, state, ...step }) => step);
@@ -402,14 +485,18 @@ export class Stage {
     }
 
     // Take a saved demo in place of the one on the stage. A file can hold anything, so every
-    // part of it is checked and whatever is not understood is left out.
-    async load(text) {
+    // part of it is checked and whatever is not understood is left out. From a file it
+    // becomes a new project; `project` is the id of the project it is, when it is one.
+    async load(text, project = '') {
         let data = null;
         try { data = JSON.parse(text); } catch { /* not a demo: said below */ }
         if (!data || data.app !== 'playwright-stage' || !wholeAddress(data.url)) {
             this.say = 'That file is not a Playwright Stage demo.';
             return this.push();
         }
+        this.keep();   // the project on the stage, before another takes its place
+        this.project = project;
+        this.kept = '';
         const list = (value) => (Array.isArray(value) ? value : []);
         const steps = (value) => list(value).slice(0, 2000).map(tidyStep).filter(Boolean).map((step) => ({ id: this.nextId++, ...step }));
         const picture = (value) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{0,300000}$/.test(value || '') ? value : '');
