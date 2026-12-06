@@ -17,6 +17,7 @@
         "node": ">=20"
     },
     "dependencies": {
+        "electron": "45.6.1",
         "playwright": "1.65.2"
     }
 }
