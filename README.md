@@ -79,9 +79,14 @@ The two under `clips` can each be switched off beside the button. Everything is 
 the stage is at the time, so choose a size first (a GIF is at most 800 wide).
 
 On a stage card: Rename, Join (take out the pause, keep the steps) and Remove; click its
-picture to see its steps. **Right-click a stage** to pick it, and Play plays that stage
-alone: the ones before it are run straight through to get there, and it ends where the
-stage ends. Right-click it again to let it go.
+picture to see its steps.
+
+**One stage alone.** The first Play button plays the whole demo from the start. To play
+just one stage, double-click its picture, or right-click the stage to pick it and press
+the second Play button (the one in a frame). Only that stage's steps are played, on the
+site as it is at that moment: nothing is cleared and nothing before it is played, so you
+can play the stages one after another, or put the site where you want it by hand first.
+It ends where the stage ends, without waiting for a key.
 
 **Change the recording by hand.** Drag a stage by its picture to put it somewhere else in
 the order. With a stage's steps showing, press a step to change the words its target is
