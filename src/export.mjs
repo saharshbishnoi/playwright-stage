@@ -1,0 +1,182 @@
+// Export: turn what is on the stage into a folder that plays the demo with plain Playwright.
+//
+// The folder holds the recording (demo.spec.ts), the helper with only the chosen features
+// (demo-helper.ts), and the few small files Playwright needs to run them, plus a README.
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { FEATURES, helperSource } from './kit.mjs';
+import { quote, stepCode } from './steps.mjs';
+
+// The version of Playwright the export asks for: the one this app is built on.
+const PLAYWRIGHT = '1.65.2';
+
+// A demo's name as a folder name: letters, digits, spaces and . _ - only.
+export function folderName(name) {
+    return String(name).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'My demo';
+}
+
+// The recording: every step in order, with a pause at the end of each stage.
+function recording({ name, url, stages, tail }) {
+    const secret = [...stages.flatMap((s) => s.steps), ...tail].some((step) => step.secret);
+    const lines = [
+        `// ${name}: recorded with Playwright Stage.`,
+        '// Each `await page.pause();` ends a stage: the demo waits there until you press Right Arrow.',
+        ...(secret ? ['// The password is not written here. Set DEMO_PASSWORD before you run it (see README.md).'] : []),
+        "import { test } from './demo-helper';",
+        '',
+        `test(${quote(name)}, async ({ page }) => {`,
+        `    ${stepCode({ do: 'goto', url })}`,
+    ];
+    stages.forEach((stage, i) => {
+        lines.push('', `    // Stage ${i + 1}: ${stage.name}`);
+        for (const step of stage.steps) lines.push(`    ${stepCode(step)}`);
+        lines.push('    await page.pause();');
+    });
+    lines.push('', '    // The end: the last screen stays until you press Right Arrow.');
+    for (const step of tail) lines.push(`    ${stepCode(step)}`);
+    lines.push('    await page.pause();', '});', '');
+    return lines.join('\n');
+}
+
+const CONFIG = `// How Playwright runs the demo: one browser, one at a time, with no time limit,
+// because a demo lasts as long as you talk.
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+    testDir: '.',
+    timeout: 0,
+    workers: 1,
+    reporter: 'list',
+    use: {
+        browserName: 'chromium',
+        // Set DEMO_BROWSER to chrome or msedge to use a browser you already have,
+        // instead of the one Playwright downloads.
+        channel: process.env.DEMO_BROWSER || undefined,
+    },
+});
+`;
+
+function readme({ name, stages, tail, options }) {
+    const on = (id) => options.features[id];
+    const secret = [...stages.flatMap((s) => s.steps), ...tail].some((step) => step.secret);
+    const has = FEATURES.filter((f) => on(f.id)).map((f) => `- **${f.name}.** ${f.hint}.`);
+    const stageList = stages.map((s, i) => `${i + 1}. ${s.name}`);
+    const moveOn = on('arrowKeys')
+        ? 'At each stage the demo waits. Press **Right Arrow** (or Page Down, so a slide clicker works) to move on.'
+        : 'Arrow key stages are switched off in this export, so at each stage Playwright opens its Inspector; press Resume there to move on.';
+    return `# ${name}
+
+A demo recorded with Playwright Stage. It plays in a real browser while you talk.
+
+## Set up, once
+
+You need [Node.js](https://nodejs.org) 20 or newer. In PowerShell, in this folder:
+
+\`\`\`powershell
+npm install
+npx playwright install chromium
+\`\`\`
+
+To use Edge or Chrome, which you already have, skip the second line and run this instead
+before the commands below:
+
+\`\`\`powershell
+$env:DEMO_BROWSER = 'msedge'      # or 'chrome'
+\`\`\`
+
+If PowerShell says that running scripts is disabled, type \`npm.cmd\` and \`npx.cmd\` in place of \`npm\` and \`npx\`.
+${secret ? `
+This demo types a password. It is not saved in these files; give it each time:
+
+\`\`\`powershell
+$env:DEMO_PASSWORD = 'your password'
+\`\`\`
+` : ''}
+## Present
+
+\`\`\`powershell
+npm run demo
+\`\`\`
+
+${moveOn}
+${on('fullScreen') ? 'To stop, press Alt + F4 (Cmd + Q on a Mac).' : 'To stop, close the browser window.'}
+
+## Check it still works
+
+\`\`\`powershell
+npm run check
+\`\`\`
+
+This plays the whole demo instantly, without showing it, and says whether every step
+found its target. Do it before the day, on the same data you will present with.
+
+## Speed
+
+| Before the command | What it does |
+|---|---|
+| nothing | \`npm run demo\` plays at the presenting pace; \`npm run check\` plays instantly |
+| \`$env:DEMO_SPEED = '0.5'\` | half as fast |
+| \`$env:DEMO_SPEED = '2'\` | twice as fast |
+| \`$env:DEMO_SPEED = 'instant'\` | no waiting at all, in an ordinary window |
+| \`Remove-Item Env:DEMO_SPEED\` | back to normal |
+
+On a Mac or Linux, put the setting in front of the command instead: \`DEMO_SPEED=0.5 npm run demo\`.
+
+## What this demo has
+
+${has.join('\n') || '- Nothing switched on: it plays as Playwright plays any recording.'}
+
+The numbers behind these (how long the pointer rests, how fast it types, the colour of the
+ring) are at the top of \`demo-helper.ts\`, under \`FEEL\`, each with a note.
+
+## The stages
+
+${stageList.join('\n') || 'No stages yet: the demo plays straight through and holds the last screen.'}
+
+## The files
+
+| File | What it is |
+|---|---|
+| \`demo.spec.ts\` | The recording: every click and keystroke, with a pause at the end of each stage |
+| \`demo-helper.ts\` | The features above, and nothing that was switched off |
+| \`playwright.config.ts\`, \`package.json\` | What Playwright needs to run it |
+
+## Good to know
+
+- It starts in a fresh browser each time: nobody is signed in, nothing is remembered.
+- The recording finds things by their words. If the app's wording or data changes, record that part again, or change the line in \`demo.spec.ts\`.${on('failSoftly') ? `
+- If a step cannot find its target while you present, it is skipped and a small note says which. Do it by hand, press Right Arrow, and the demo carries on.` : ''}
+- You can add to the recording with Playwright's own recorder: \`npx playwright codegen\`, then paste its lines into \`demo.spec.ts\`.
+`;
+}
+
+// Every file of the export, by name. The model is { name, url, stages, tail, options }.
+export function demoFiles(model) {
+    const pack = {
+        name: folderName(model.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'demo',
+        private: true,
+        description: `${model.name}: a demo recorded with Playwright Stage`,
+        scripts: {
+            demo: 'playwright test --headed',
+            check: 'playwright test',
+        },
+        devDependencies: { '@playwright/test': PLAYWRIGHT },
+    };
+    return {
+        'demo.spec.ts': recording(model),
+        'demo-helper.ts': helperSource(model.options, { credit: 'Made by Playwright Stage, with only the features chosen there.' }),
+        'playwright.config.ts': CONFIG,
+        'package.json': `${JSON.stringify(pack, null, 4)}\n`,
+        '.npmrc': '# Packages may not run their own scripts while installing.\nignore-scripts=true\n',
+        '.gitignore': 'node_modules/\ntest-results/\nplaywright-report/\n',
+        'README.md': readme(model),
+    };
+}
+
+// Write the export into `folder` and say which files were written.
+export async function exportDemo(model, folder) {
+    const files = demoFiles(model);
+    await mkdir(folder, { recursive: true });
+    for (const [name, text] of Object.entries(files)) await writeFile(path.join(folder, name), text);
+    return Object.keys(files);
+}
