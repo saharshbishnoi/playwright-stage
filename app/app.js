@@ -391,6 +391,7 @@ function drawRight(changedTab) {
         say.append(' ', show);
     }
     $('export').disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
+    $('version').textContent = view.version ? `v${view.version}` : '';   // which release this is
 }
 
 function drawBar() {

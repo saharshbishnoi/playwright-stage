@@ -163,7 +163,7 @@ async function start() {
                 if (!alive()) return;
                 view.setVisible(Boolean(shown.url));
                 view.setBorderRadius(shown.presenting ? 0 : 12);
-                win.webContents.send('view', { ...shown, sizes: sizes() });
+                win.webContents.send('view', { ...shown, sizes: sizes(), version: app.getVersion() });
             },
             async picture() {
                 const shot = await view.webContents.capturePage();
