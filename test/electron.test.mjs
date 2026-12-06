@@ -148,6 +148,21 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await again.locator('.thumb img').waitFor();
         await again.locator('.tab', { hasText: 'Demo' }).click();
         await again.locator('.project.now .name', { hasText: 'My demo' }).waitFor();
+    } catch (error) {
+        // What the panels showed when it went wrong, so the error alone says what happened.
+        const panels = app.windows().find((one) => one.url().startsWith('file:'));
+        const seen = panels && await Promise.race([
+            panels.evaluate(() => JSON.stringify({
+                stages: document.getElementById('list').innerText,
+                says: document.getElementById('say').innerText,
+                body: document.body.className,
+                changing: [...document.querySelectorAll('.edit input')].map((input) => input.value),
+                keyboard: document.activeElement ? `${document.activeElement.tagName} ${document.activeElement.id || document.activeElement.className}` : '',
+            })),
+            new Promise((late) => setTimeout(late, 5000, 'nothing in five seconds')),
+        ]).catch((gone) => `nothing: ${gone.message.split('\n')[0]}`);
+        error.message += `\nThe panels showed: ${seen || 'no window'}`;
+        throw error;
     } finally {
         await app.close();
         site.close();
