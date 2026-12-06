@@ -27,7 +27,7 @@ import { envName, envPart } from './env.mjs';
 import { envNames, exportDemo, folderName } from './export.mjs';
 import { FEATURES, SETTINGS, defaults, dress, holdForKey } from './kit.mjs';
 import { recordPage } from './record-page.mjs';
-import { runStep, sameTarget, stepLabel } from './steps.mjs';
+import { randomKey, runStep, sameTarget, stepLabel } from './steps.mjs';
 
 // The hands a preview watches, to mark a step that could not find its target.
 // (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
@@ -63,6 +63,12 @@ function tidyStep(raw) {
         // A user name or a password is kept out of the recording: only which variable it is.
         if (envPart(raw.env)) step.env = raw.env;
         step.text = step.env ? '' : short(raw.text, 5000);
+        // A random key stands where {key} is in the text; without that place there is no key.
+        const key = raw.random;
+        if (!step.env && key && step.text.includes('{key}') && ['digits', 'letters'].includes(key.kind)
+            && Number.isInteger(key.length) && key.length >= 4 && key.length <= 32 && Number.isInteger(key.id) && key.id > 0) {
+            step.random = { kind: key.kind, length: key.length, id: key.id };
+        }
     }
     if (raw.do === 'select') step.value = short(raw.value, 500);
     if (raw.do === 'press') step.key = short(raw.key, 40);
@@ -109,6 +115,8 @@ export class Stage {
         this.at = null;            // where a preview has got to: { stage, step, waiting }
         this.presenting = false;   // playing full screen, as the demo itself
         this.typed = new Map();    // step id -> user name or password typed while recording; never saved or shown
+        this.keys = new Map();     // key id -> { kind, length, id, value }: the random keys typed in this recording, as they stand on the page
+        this.lastKey = 0;          // the id of the key inserted last, to insert the same again
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
         this.readEnv();
@@ -160,6 +168,7 @@ export class Stage {
             say: this.say,
             exported: Boolean(this.exported),
             presenting: this.presenting,
+            keyAgain: this.keys.has(this.lastKey),   // whether there is a random key to insert again
             // The projects kept, the one used last first, and which of them is on the stage.
             project: this.project,
             projects: this.projects ? this.projects.list() : null,
@@ -229,6 +238,9 @@ export class Stage {
                     this.stages.splice(before < 0 ? this.stages.length : before, 0, stage);
                 }
                 break;
+            case 'key':
+                if (!playing && this.url) return this.insertKey(message);
+                break;
             case 'stepRemove':
                 if (!playing) this.#takeStep(message.id);
                 break;
@@ -246,6 +258,7 @@ export class Stage {
                     this.stages = [];
                     this.tail = [];
                     this.typed.clear();
+                    this.keys.clear();
                     this.exported = '';
                     this.say = '';
                 }
@@ -424,6 +437,13 @@ export class Stage {
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
             if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(this.tail.pop().id);
+            // A random key inserted into this field (see insertKey) is still in what was typed:
+            // the step keeps the place of the key, not the key, which is new each run.
+            const key = !step.env && [...this.keys.values()].reverse().find((one) => step.text.includes(one.value));
+            if (key) {
+                step.text = step.text.replace(key.value, '{key}');
+                step.random = { kind: key.kind, length: key.length, id: key.id };
+            }
             if (step.env) {
                 step.env = this.#loginOf(step.env, short(event.text, 500));
                 this.typed.set(step.id, short(event.text, 500));
@@ -456,6 +476,42 @@ export class Stage {
         // Free: not another person's in this recording, and not set to somebody else.
         const taken = new Set(names.map((s) => envPart(s.env).login));
         return envName('USERNAME', logins.find((login) => !taken.has(login) && !set(login)) || 1);
+    }
+
+    // Type a random key into the field the keyboard is in on the stage: digits, or letters
+    // and digits, of a length (4 to 32). The key is typed now so the recording can go on
+    // with it, but the step keeps only its place: each run of the demo makes a new one.
+    // `again` types the key made last once more, where a demo needs the same key twice.
+    async insertKey({ kind, length, again }) {
+        if (this.mode !== 'recording') {
+            this.say = 'Press Record first: a key is inserted as part of the recording.';
+            return this.push();
+        }
+        let key = this.keys.get(this.lastKey);
+        if (!again || !key) {
+            const long = Math.min(32, Math.max(4, Math.round(Number(length)) || 6));
+            key = { kind: kind === 'digits' ? 'digits' : 'letters', length: long, id: this.nextId++ };
+            key.value = randomKey(key.kind, key.length);
+            this.keys.set(key.id, key);
+        }
+        const before = this.lastKey;
+        this.lastKey = key.id;
+        this.say = '';
+        this.host.focus();
+        await this.page.keyboard.insertText(key.value).catch(() => {});
+        // The recorder tells of the typing a moment later. If it tells nothing, the keyboard was in no field.
+        for (let waited = 0; waited < 20 && !this.#uses(key.id); waited++) await new Promise((soon) => setTimeout(soon, 50));
+        if (!this.#uses(key.id)) {
+            if (!again) this.keys.delete(key.id);
+            this.lastKey = before;
+            this.say = 'Click into a field on the stage first, then insert the key.';
+        }
+        this.push();
+    }
+
+    // Whether a step of the recording types this random key.
+    #uses(id) {
+        return [...this.stages.flatMap((s) => s.steps), ...this.tail].some((step) => step.random && step.random.id === id);
     }
 
     // End a stage here: the steps since the last one become a stage with this name, and a
@@ -498,6 +554,9 @@ export class Stage {
 
         let undress = async () => {};
         let missed = false;   // whether a hand failed to find its target during the step being played
+        // This run's random keys: each made when first typed, and the same wherever it is typed again.
+        const made = new Map();
+        const keyFor = (key) => made.get(key.id) || made.set(key.id, randomKey(key.kind, key.length)).get(key.id);
         const run = async (i, j) => {
             const step = groups[i][j];
             this.at = { stage: i, step: j, waiting: false };
@@ -507,6 +566,7 @@ export class Stage {
                 await runStep(page, step, {
                     typed: this.typed.get(step.id) || '',
                     hold: (note) => holdForKey(page, keys, `By hand: ${note} · then press →`),
+                    keyFor,
                 });
                 step.state = missed ? 'missed' : 'ok';
             } catch {
@@ -602,6 +662,7 @@ export class Stage {
         this.tail = [];
         this.options = defaults();
         this.typed.clear();
+        this.keys.clear();
         this.exported = '';
         this.mode = 'idle';
         this.say = '';
@@ -648,6 +709,12 @@ export class Stage {
             id: this.nextId++, name: short(s?.name, 60).trim() || 'Stage', thumb: picture(s?.thumb), steps: steps(s?.steps),
         }));
         this.tail = steps(data.tail);
+        // New keys are numbered after the ones the demo came with, and none of those is on the page.
+        this.keys.clear();
+        this.lastKey = 0;
+        for (const step of [...this.stages.flatMap((s) => s.steps), ...this.tail]) {
+            if (step.random) this.nextId = Math.max(this.nextId, step.random.id + 1);
+        }
         this.options = defaults();
         for (const feature of FEATURES) {
             if (typeof data.options?.features?.[feature.id] === 'boolean') this.options.features[feature.id] = data.options.features[feature.id];
