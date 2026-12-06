@@ -80,6 +80,18 @@ test('record, name a stage with Insert, preview and export, in the real window',
         assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
 
+        // One press on a common size makes the stage exactly that size, where the screen has room for it.
+        const size = panels.locator('.size:not([disabled])').first();
+        if (await size.count()) {
+            const wanted = await size.innerText();
+            await size.click();
+            await panels.waitForFunction((text) => {
+                const box = document.getElementById('screen').getBoundingClientRect();
+                return `${Math.round(box.width)}\u00d7${Math.round(box.height)}` === text;
+            }, wanted);
+            assert.equal(await panels.locator('.size.on').innerText(), wanted, 'the size the stage is at is marked');
+        }
+
         // Present: nothing but the stage, played from the start; Esc ends it.
         await panels.locator('#present').click();
         await panels.locator('body.presenting').waitFor();
