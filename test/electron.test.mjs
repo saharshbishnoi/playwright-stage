@@ -26,8 +26,10 @@ test('record, name a stage with Insert, preview and export, in the real window',
     const site = await startSite();
     const out = await mkdtemp(path.join(os.tmpdir(), 'stage-electron-'));
     // As root (in a container) the browser's sandbox cannot start; nowhere else is it turned off.
-    const args = [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, site.url];
-    const app = await _electron.launch(packaged ? { executablePath: packaged, args } : { args: [root, ...args] });
+    // Projects are kept in a folder of the test's own, never among the real ones.
+    const always = [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, '--projects', path.join(out, 'projects')];
+    const launch = (args) => _electron.launch(packaged ? { executablePath: packaged, args } : { args: [root, ...args] });
+    let app = await launch([...always, site.url]);
     try {
         await app.firstWindow();
         const find = async (start) => {
@@ -98,6 +100,16 @@ test('record, name a stage with Insert, preview and export, in the real window',
         assert.equal(await panels.locator('.panel').first().isVisible(), false, 'the panels are out of sight');
         await panels.keyboard.press('Escape');
         await panels.locator('body:not(.presenting)').waitFor({ timeout: 15000 });
+
+        // Close the app and start it again with no address: the project is there as it was left.
+        await app.close();
+        app = await launch(always);
+        await app.firstWindow();
+        const again = await find('file:');
+        await again.locator('.card .name', { hasText: 'Add milk' }).waitFor();
+        await again.locator('.thumb img').waitFor();
+        await again.locator('.tab', { hasText: 'Demo' }).click();
+        await again.locator('.project.now .name', { hasText: 'My demo' }).waitFor();
     } finally {
         await app.close();
         site.close();
