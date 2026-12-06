@@ -23,7 +23,9 @@ import { runStep, sameTarget, stepLabel } from './steps.mjs';
 // The hands a preview watches, to mark a step that could not find its target.
 // (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
 const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'];
-const KINDS = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];
+const SEEN = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];    // what the recorder may tell
+const KINDS = [...SEEN, 'check', 'uncheck', 'goto', 'back', 'forward', 'reload'];   // what a saved demo may hold
+const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select'];        // the kinds that need a target
 const ENV = ['DEMO_USERNAME', 'DEMO_PASSWORD'];
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
@@ -35,6 +37,33 @@ export function wholeAddress(typed) {
     if (/^(https?|file):\/\//i.test(text)) return text;
     const local = /^(localhost|127\.|\[::1\]|[^./]+(:\d+)?(\/|$))/i.test(text);
     return `${local ? 'http' : 'https'}://${text}`;
+}
+
+// A step as it arrives from outside (the recorder inside a page, or a saved file), checked
+// and built again from nothing: only known kinds, only known parts, nothing over-long.
+function tidyStep(raw) {
+    if (!raw || !KINDS.includes(raw.do)) return null;
+    const step = { do: raw.do };
+    if (raw.target) {
+        if (!WAYS.includes(raw.target.by)) return null;
+        step.target = { by: raw.target.by, text: short(raw.target.text, 500) };
+        if (step.target.by === 'role') Object.assign(step.target, { role: short(raw.target.role, 40), name: short(raw.target.name, 200) });
+    } else if (POINTED.includes(raw.do)) {
+        return null;
+    }
+    if (raw.do === 'fill') {
+        // A user name or a password is kept out of the recording: only which variable it is.
+        if (ENV.includes(raw.env)) step.env = raw.env;
+        step.text = step.env ? '' : short(raw.text, 5000);
+    }
+    if (raw.do === 'select') step.value = short(raw.value, 500);
+    if (raw.do === 'press') step.key = short(raw.key, 40);
+    if (raw.do === 'handover') step.note = short(raw.note, 120);
+    if (raw.do === 'goto') {
+        step.url = wholeAddress(short(raw.url, 2000));
+        if (!step.url) return null;
+    }
+    return step;
 }
 
 export class Stage {
@@ -55,6 +84,7 @@ export class Stage {
         this.say = '';             // one line for the foot of the right panel
         this.exported = '';        // the folder last exported to
         this.at = null;            // where a preview has got to: { stage, step, waiting }
+        this.presenting = false;   // playing full screen, as the demo itself
         this.typed = new Map();    // step id -> user name or password typed while recording; never saved or shown
         this.nextId = 1;
     }
@@ -96,6 +126,7 @@ export class Stage {
             settings: SETTINGS.map((s) => ({ ...s, value: this.options.settings[s.key] })),
             say: this.say,
             exported: Boolean(this.exported),
+            presenting: this.presenting,
         };
     }
 
@@ -167,8 +198,32 @@ export class Stage {
             case 'play':
                 this.play();   // not waited for: it lasts as long as the preview
                 return;
+            case 'present':
+                // The demo itself: full screen, nothing but the site, played from the start.
+                if (!playing && this.url) {
+                    this.presenting = true;
+                    this.host.fullScreen(true);
+                    this.play().finally(() => {
+                        this.presenting = false;
+                        this.host.fullScreen(false);
+                        this.push();
+                    });
+                }
+                return;
             case 'stop':
                 return this.stop();
+            case 'save':
+                if (!playing && this.url) {
+                    const where = await this.host.save(JSON.stringify(this.saved(), null, 4), folderName(this.name));
+                    if (where) this.say = `Saved to ${where}`;
+                }
+                break;
+            case 'load':
+                if (!playing) {
+                    const text = await this.host.open();
+                    if (text) await this.load(text);
+                }
+                break;
             case 'export':
                 if (!playing) return this.export();
                 break;
@@ -229,39 +284,22 @@ export class Stage {
     // last stage; typing into one field becomes one step, however many keys it took.
     #saw(source, event) {
         if (this.mode !== 'recording' || source.page !== this.page || source.frame !== this.page.mainFrame()) return;
-        if (!event || !KINDS.includes(event.do)) return;
-        let target = null;
-        if (event.target) {
-            if (!WAYS.includes(event.target.by)) return;
-            target = { by: event.target.by, text: short(event.target.text, 500) };
-            if (target.by === 'role') Object.assign(target, { role: short(event.target.role, 40), name: short(event.target.name, 200) });
-        } else if (event.do !== 'press' && event.do !== 'handover') {
-            return;
-        }
-        const step = { id: this.nextId++, do: event.do };
-        if (target) step.target = target;
+        if (!event || !SEEN.includes(event.do)) return;
+        const step = tidyStep(event);
+        if (!step) return;
+        step.id = this.nextId++;
         const last = this.tail.at(-1);
-        const same = last && sameTarget(last.target, target);
+        const same = last && sameTarget(last.target, step.target);
 
-        if (event.do === 'fill') {
-            // A user name or a password is kept out of the recording: only which variable it is.
-            if (ENV.includes(event.env)) step.env = event.env;
-            step.text = step.env ? '' : short(event.text, 5000);
+        if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
-            if (same && (last.do === 'fill' || last.do === 'click')) {
-                this.typed.delete(this.tail.pop().id);
-            }
+            if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(this.tail.pop().id);
             if (step.env) this.typed.set(step.id, short(event.text, 500));
-        } else if (event.do === 'select') {
-            step.value = short(event.value, 500);
+        } else if (step.do === 'select') {
             if (same && last.do === 'select') this.tail.pop();
-        } else if (event.do === 'dblclick') {
+        } else if (step.do === 'dblclick') {
             // A double click arrives after its two clicks: they are the same act.
-            for (let n = 0; n < 2 && this.tail.length && this.tail.at(-1).do === 'click' && sameTarget(this.tail.at(-1).target, target); n++) this.tail.pop();
-        } else if (event.do === 'press') {
-            step.key = short(event.key, 40);
-        } else if (event.do === 'handover') {
-            step.note = short(event.note, 120);
+            for (let n = 0; n < 2 && this.tail.length && this.tail.at(-1).do === 'click' && sameTarget(this.tail.at(-1).target, step.target); n++) this.tail.pop();
         }
         this.tail.push(step);
         this.push();
@@ -343,6 +381,56 @@ export class Stage {
             this.at = null;
             this.push();
         }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Saving and opening.
+    // ----------------------------------------------------------------------------------
+
+    // The demo as it is saved to a file. What was typed to sign in is not in it.
+    saved() {
+        const plain = (steps) => steps.map(({ id, state, ...step }) => step);
+        return {
+            app: 'playwright-stage',
+            version: 1,
+            name: this.name,
+            url: this.url,
+            options: this.options,
+            stages: this.stages.map((s) => ({ name: s.name, thumb: s.thumb, steps: plain(s.steps) })),
+            tail: plain(this.tail),
+        };
+    }
+
+    // Take a saved demo in place of the one on the stage. A file can hold anything, so every
+    // part of it is checked and whatever is not understood is left out.
+    async load(text) {
+        let data = null;
+        try { data = JSON.parse(text); } catch { /* not a demo: said below */ }
+        if (!data || data.app !== 'playwright-stage' || !wholeAddress(data.url)) {
+            this.say = 'That file is not a Playwright Stage demo.';
+            return this.push();
+        }
+        const list = (value) => (Array.isArray(value) ? value : []);
+        const steps = (value) => list(value).slice(0, 2000).map(tidyStep).filter(Boolean).map((step) => ({ id: this.nextId++, ...step }));
+        const picture = (value) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{0,300000}$/.test(value || '') ? value : '');
+        this.name = short(data.name, 60).trim() || 'My demo';
+        this.url = wholeAddress(short(data.url, 2000));
+        this.stages = list(data.stages).slice(0, 500).map((s) => ({
+            id: this.nextId++, name: short(s?.name, 60).trim() || 'Stage', thumb: picture(s?.thumb), steps: steps(s?.steps),
+        }));
+        this.tail = steps(data.tail);
+        this.options = defaults();
+        for (const feature of FEATURES) {
+            if (typeof data.options?.features?.[feature.id] === 'boolean') this.options.features[feature.id] = data.options.features[feature.id];
+        }
+        for (const setting of SETTINGS) this.#set(setting.key, data.options?.settings?.[setting.key]);
+        this.typed.clear();
+        this.exported = '';
+        this.mode = 'idle';
+        this.say = `Opened ${this.name}. Press Play to see it, or Record to add to it.`;
+        this.push();
+        await this.page.goto(this.url).catch(() => {});
+        this.push();
     }
 
     // Stop a preview: no more steps, and if it is waiting for the key, let it go.
