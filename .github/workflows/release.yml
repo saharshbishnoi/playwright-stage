@@ -1,0 +1,57 @@
+# A release. Push a tag such as v0.4.0 and this tests the app, makes the standalone folders
+# for Windows and Linux, zips them, and publishes them as a release on GitHub.
+#
+# The tag must be the version in package.json, which is also what the app shows over its
+# Export button:
+#     npm version 0.4.0 --no-git-tag-version      (or edit package.json and package-lock.json)
+#     git commit -am "Version 0.4.0"; git tag v0.4.0; git push origin main v0.4.0
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write   # to publish the release, and nothing else
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the version in package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+
+      - name: Install, exactly as the lockfile says
+        run: npm ci
+
+      # Packages run no scripts of their own on install here (see .npmrc), so Electron's
+      # program is fetched by its own installer, as the first start of the app does.
+      - name: Fetch Electron
+        run: node node_modules/electron/install.js
+
+      # The window needs a screen to open on, and the browser inside it needs to be allowed
+      # its sandbox, which this system otherwise refuses to programs it does not know.
+      - name: Test
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" npm test
+        env:
+          STAGE_BROWSER: chrome
+
+      - name: Make the standalone apps
+        run: |
+          npm run package -- win32 x64
+          npm run package -- linux x64
+
+      - name: Zip them
+        working-directory: dist
+        run: |
+          zip -q -r "Playwright Stage-Windows-x64.zip" "Playwright Stage-Windows-x64"
+          zip -q -r -y "Playwright Stage-Linux-x64.zip" "Playwright Stage-Linux-x64"
+
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Playwright Stage $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
