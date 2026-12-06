@@ -1,0 +1,5 @@
+# Fetched by npm install, never kept in git.
+node_modules/
+
+# Demos exported from the app.
+exports/
