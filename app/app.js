@@ -116,6 +116,8 @@ $('key-again').onclick = () => send({ type: 'key', again: true });
 // Show the name box, ready to type in.
 function ask(what) {
     if (!view || view.mode === 'playing') return;
+    // While a step or a stage is being recorded again, Insert (and Add stage) says it is done.
+    if (view.redo && what.add) return send({ type: 'redoDone' });
     asking = what;
     const box = $('ask');
     const stage = what.rename ? view.stages.find((s) => s.id === what.rename) : null;
@@ -154,10 +156,12 @@ addEventListener('keydown', (e) => {
 // `into` is the stage the steps belong to (0 for the steps since the last stage). Unless a
 // preview is playing, a step can be pressed to change it and dragged to another place.
 function stepList(steps, doing, into) {
-    const playing = view.mode === 'playing';
+    // Nothing is changed by hand while a preview plays, nor while something is being recorded again.
+    const playing = view.mode === 'playing' || Boolean(view.redo);
     const ol = make('ol');
     steps.forEach((step, i) => {
         const li = make('li', i === doing ? 'doing' : step.state);
+        if (view.redo && view.redo.steps.includes(step.id)) li.classList.add('again');   // in the place of what is being done again
         if (!playing && editing === step.id) {
             li.classList.add('editing');
             li.appendChild(stepEditor(step));
@@ -193,6 +197,23 @@ function stepList(steps, doing, into) {
         ol.appendChild(li);
     });
     return ol;
+}
+
+// Shown on a card while one of its steps, or all of them, is being recorded again: what
+// is happening, and the two ways out of it.
+function againBar() {
+    const bar = make('div', 'again-bar');
+    bar.appendChild(make('span', '', view.redo.whole
+        ? 'Do this stage again on the site. Its steps are replaced by what you do.'
+        : 'Do this step again on the site. It is replaced by what you do.'));
+    const done = make('button', 'act', 'Done');
+    done.title = 'Keep what was done (Insert does the same)';
+    done.onclick = () => send({ type: 'redoDone' });
+    const cancel = make('button', 'act', 'Cancel');
+    cancel.title = 'Put back what was there before';
+    cancel.onclick = () => send({ type: 'redoCancel' });
+    bar.append(done, cancel);
+    return bar;
 }
 
 // What is being dragged is told by a kind of its own, so a step is never taken for a stage.
@@ -256,6 +277,7 @@ function stepEditor(step) {
         acts.appendChild(b);
     };
     if (find || value) act('Save', () => done(true));
+    act('Record again', () => { editing = null; send({ type: 'stepRecord', id: step.id }); drawLeft(); });
     act('Remove step', () => { editing = null; send({ type: 'stepRemove', id: step.id }); drawLeft(); });
     act('Cancel', () => done(false));
     form.appendChild(acts);
@@ -270,7 +292,7 @@ function drawLeft() {
     if (dragging || (editing && $('list').querySelector(`.edit[data-step="${editing}"]`))) return;
     // Nor is it drawn again when nothing it shows has changed: a press that began on a
     // thing must end on the same thing to count.
-    const now = JSON.stringify([view.mode, view.url, view.stages, view.tail, view.at, view.keyAgain, picked, [...open], editing]);
+    const now = JSON.stringify([view.mode, view.url, view.stages, view.tail, view.at, view.keyAgain, view.redo, picked, [...open], editing]);
     if (now === drawn) return;
     drawn = now;
     $('record').classList.toggle('live', view.mode === 'recording');
@@ -353,9 +375,13 @@ function drawLeft() {
             act('Rename', 'Give this stage another name', () => ask({ rename: stage.id }));
             act('Join', 'Take out the pause, keeping the steps', () => send({ type: 'join', id: stage.id }));
             act('Remove', 'Take out this stage and its steps', () => send({ type: 'remove', id: stage.id }));
+            act('Record again', 'Do this stage again on the site: what you do takes the place of its steps', () => send({ type: 'stageRecord', id: stage.id }));
             card.appendChild(acts);
         }
-        if (now || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1, stage.id));
+        // A stage with something being recorded again in it says so, and shows its steps.
+        const again = view.redo && view.redo.stage === stage.id;
+        if (again) card.appendChild(againBar());
+        if (now || again || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1, stage.id));
         list.appendChild(card);
         if (now) card.scrollIntoView({ block: 'nearest' });
     });
@@ -367,7 +393,9 @@ function drawLeft() {
         const meta = make('div', 'meta');
         meta.append(make('span', 'name', 'Not yet a stage'), make('span', 'count', atEnd && view.at.waiting ? 'press →' : ''));
         const hidden = Math.max(0, view.tail.length - 6);   // only the last few are shown
-        card.append(meta, stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1, 0));
+        card.appendChild(meta);
+        if (view.redo && view.redo.stage === 0) card.appendChild(againBar());
+        card.appendChild(stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1, 0));
         if (!playing) dropHere(card, STEP, (id) => send({ type: 'stepMove', id, to: 0, before: null }));
         if (!playing) {
             const acts = make('div', 'acts');
