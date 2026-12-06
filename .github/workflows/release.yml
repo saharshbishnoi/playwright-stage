@@ -1,10 +1,10 @@
-# A release. Push a tag such as v0.4.0 and this tests the app, makes the standalone folders
+# A release. Push a tag such as v0.5.0 and this tests the app, makes the standalone folders
 # for Windows and Linux, zips them, and publishes them as a release on GitHub.
 #
 # The tag must be the version in package.json, which is also what the app shows over its
 # Export button:
-#     npm version 0.4.0 --no-git-tag-version      (or edit package.json and package-lock.json)
-#     git commit -am "Version 0.4.0"; git tag v0.4.0; git push origin main v0.4.0
+#     npm version 0.5.0 --no-git-tag-version      (or edit package.json and package-lock.json)
+#     git commit -am "Version 0.5.0"; git tag v0.5.0; git push origin main v0.5.0
 name: Release
 
 on:
