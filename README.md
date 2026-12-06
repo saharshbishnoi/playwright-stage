@@ -66,14 +66,35 @@ home folder. Running those files needs Node.js.
 
 **Export pictures and video** (Demo tab) is for where the demo cannot be played at all: a
 slide, a page, a message. The demo plays once through with nobody at the keys, holding
-each stage for a moment, and the same folder gets `pictures/01 Name.png` and so on, one
-for each stage, and `demo.webm`, a video of the whole run. Both are the size the stage is
-at the time, so choose a size first.
+each stage for a moment, and the same folder gets:
+
+| File | What it is |
+|---|---|
+| `demo.mp4` | A video of the whole run |
+| `pictures/01 Name.png` | Each stage as it ends |
+| `clips/01 Name.mp4` | Each stage by itself, as a video |
+| `clips/01 Name.gif` | Each stage by itself, as a GIF, for where a video cannot go |
+
+The two under `clips` can each be switched off beside the button. Everything is the size
+the stage is at the time, so choose a size first (a GIF is at most 800 wide).
 
 On a stage card: Rename, Join (take out the pause, keep the steps) and Remove; click its
 picture to see its steps. **Right-click a stage** to pick it, and Play plays that stage
 alone: the ones before it are run straight through to get there, and it ends where the
 stage ends. Right-click it again to let it go.
+
+**Change the recording by hand.** Drag a stage by its picture to put it somewhere else in
+the order. With a stage's steps showing, press a step to change the words its target is
+found by and what it types (or chooses, presses, opens), or to take the step out; drag a
+step to another place, in its own stage or another.
+
+**A random key** is for a demo that makes something new each time: an order number, an
+email address, a name that must not be taken. While recording, click into the field on
+the stage and press **123** (digits) or **abc** (letters and digits) under the stages,
+after setting how long it should be. The key is typed there and then, but the step keeps
+only its place: every preview, and every run of the exported demo, makes a new one.
+**again** types the same key once more, for a demo that makes a thing and then looks for
+it. A field holds one key, with whatever else you type around it.
 
 In the bar over the stage, **the sizes** (1024×768, 1280×720, 1440×900, 1920×1080) each
 make the stage exactly that size with one press, by sizing the window around it; one your
@@ -171,7 +192,8 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
 - **The stage starts clean**, signed out and remembering nothing, each time the app opens
   and each time you press Play, because that is how the exported demo starts. (Your
   projects are kept; what the browser remembers of the site is not.)
-- **The video is a WebM file**, which browsers, VLC and most slide and video tools open.
+- **Videos are MP4** (H.264), which plays almost everywhere; where the app cannot make
+  one, they are WebM instead.
 - **Things are found by their words** (the button named "Add", the field labelled "Email"),
   and by position only when there are no words. If the wording or the data changes, record
   that part again or change the line in `demo.spec.ts`.
@@ -197,7 +219,8 @@ its own installer, checked against its published checksums).
 | `src/stage.mjs` | What the app knows and does: the recording, the preview, the messages from the panels |
 | `src/projects.mjs` | The folder of projects: keep, list, read, remove |
 | `src/env.mjs` | Sign-in details from the `.env` file |
-| `src/webm.mjs` | Tells a recorded video how long it is |
+| `src/webm.mjs` | Tells a recorded WebM video how long it is |
+| `src/gif.mjs`, `src/gif-worker.mjs` | Writes GIFs, beside the app so the demo is never held up |
 | `electron/main.mjs` | The window: the stage view, the link to Playwright, the Insert key |
 | `electron/preload.cjs` | The only bridge between the panels' page and the app: send a message, be told what to draw |
 | `app/` | The panels and the browser bar: one page, one stylesheet, one script |
@@ -243,12 +266,14 @@ The version is in `package.json`, and the app shows it at the foot of the right 
 over Export demo. To release, set the version, commit, and push a tag of the same number:
 
 ```powershell
-npm version 0.4.0 --no-git-tag-version
-git commit -am "Version 0.4.0"
-git tag v0.4.0
-git push origin main v0.4.0
+npm version 0.5.0 --no-git-tag-version
+git commit -am "Version 0.5.0"
+git tag v0.5.0
+git push origin main v0.5.0
 ```
 
 The tag starts `.github/workflows/release.yml`, which runs the tests, makes the standalone
 folders for Windows and Linux as above, zips them, and publishes them as a release on
-GitHub. If the tag and the version differ, or a test fails, nothing is published.
+GitHub. If the tag and the version differ, or a test fails, nothing is published. Every
+push to `main` runs the tests too (`.github/workflows/test.yml`), so a release is best
+tagged once that run is green.
