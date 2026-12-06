@@ -3,6 +3,9 @@
 //
 // It is skipped where there is no screen to open a window on, or before Electron has been
 // fetched (which the first `npm start` does).
+//
+// To test a standalone build instead of this folder, name its program in STAGE_APP:
+//     STAGE_APP="dist/Playwright Stage-Linux-x64/playwright-stage" npm test
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -10,20 +13,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { _electron } from 'playwright';
+import { _electron } from 'playwright-core';
 import { startSite } from './site.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fetched = existsSync(path.join(root, 'node_modules', 'electron', 'path.txt'));
 const screen = process.platform !== 'linux' || Boolean(process.env.DISPLAY);
-const skip = !fetched ? 'Electron has not been fetched yet' : !screen ? 'there is no screen' : false;
+const packaged = process.env.STAGE_APP ? path.resolve(process.env.STAGE_APP) : '';
+const skip = !screen ? 'there is no screen' : !packaged && !fetched ? 'Electron has not been fetched yet' : false;
 
 test('record, name a stage with Insert, preview and export, in the real window', { skip }, async () => {
     const site = await startSite();
     const out = await mkdtemp(path.join(os.tmpdir(), 'stage-electron-'));
     // As root (in a container) the browser's sandbox cannot start; nowhere else is it turned off.
-    const args = [root, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, site.url];
-    const app = await _electron.launch({ args });
+    const args = [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--out', out, site.url];
+    const app = await _electron.launch(packaged ? { executablePath: packaged, args } : { args: [root, ...args] });
     try {
         await app.firstWindow();
         const find = async (start) => {
@@ -75,6 +79,13 @@ test('record, name a stage with Insert, preview and export, in the real window',
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
         assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
+
+        // Present: nothing but the stage, played from the start; Esc ends it.
+        await panels.locator('#present').click();
+        await panels.locator('body.presenting').waitFor();
+        assert.equal(await panels.locator('.panel').first().isVisible(), false, 'the panels are out of sight');
+        await panels.keyboard.press('Escape');
+        await panels.locator('body:not(.presenting)').waitFor({ timeout: 15000 });
     } finally {
         await app.close();
         site.close();

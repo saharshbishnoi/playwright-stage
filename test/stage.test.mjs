@@ -8,7 +8,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 import { Stage } from '../src/stage.mjs';
 import { startSite } from './site.mjs';
 
@@ -29,7 +29,12 @@ before(async () => {
     const context = await browser.newContext();
     page = await context.newPage();
     // A host with no window: nothing to draw, no picture, and a browser context to clean.
-    const host = { page, show() {}, picture: async () => '', clean: () => context.clearCookies(), focus() {}, reveal() {} };
+    const host = {
+        page, show() {}, picture: async () => '', clean: () => context.clearCookies(), focus() {}, reveal() {}, fullScreen() {},
+        // In place of the computer's file windows: one remembered text.
+        save: async (text) => { host.file = text; return 'kept.stage.json'; },
+        open: async () => host.file || '',
+    };
     stage = new Stage({ host, out });
     await stage.attach();
     await stage.handle({ type: 'open', url: site.url });
@@ -152,4 +157,36 @@ test('the export has only what was chosen, and nothing that was typed to sign in
     for (const file of await readdir(folder)) {
         assert.doesNotMatch(await readFile(path.join(folder, file), 'utf8'), /typed-secret|typed@example/, `${file} holds no sign-in details`);
     }
+});
+
+test('a saved demo opens again as it was, without what was typed to sign in', async () => {
+    await stage.handle({ type: 'save' });
+    const file = stage.host.file;
+    assert.doesNotMatch(file, /typed-secret|typed@example/);
+    const before = stage.saved();
+
+    await stage.handle({ type: 'clear' });
+    assert.equal(stage.stages.length, 0);
+    await stage.handle({ type: 'load' });
+    assert.deepEqual(stage.saved(), before);
+    assert.equal(stage.mode, 'idle');
+    assert.equal(page.url(), site.url, 'the stage shows where the demo starts');
+});
+
+test('a file that is not a demo, or has things in it that are not steps, does no harm', async () => {
+    const before = stage.saved();
+    await stage.load('not a demo at all');
+    assert.match(stage.say, /not a Playwright Stage demo/);
+    assert.deepEqual(stage.saved(), before);
+
+    await stage.load(JSON.stringify({ app: 'playwright-stage', url: site.url, name: 'Odd', stages: [{ name: 'One', thumb: 'javascript:alert(1)', steps: [
+        { do: 'click', target: { by: 'css', text: '#add' }, extra: 'dropped' },
+        { do: 'run', command: 'anything' },
+        { do: 'click' },
+    ] }], options: { features: { pointer: 'yes' }, settings: { rest: 1e9, keys: ['a'] } } }));
+    assert.deepEqual(stage.stages[0].steps.map(({ id, ...step }) => step), [{ do: 'click', target: { by: 'css', text: '#add' } }]);
+    assert.equal(stage.stages[0].thumb, '');
+    assert.equal(stage.options.features.pointer, true);
+    assert.equal(stage.options.settings.rest, 5000);
+    assert.deepEqual(stage.options.settings.keys, ['ArrowRight', 'PageDown']);
 });
