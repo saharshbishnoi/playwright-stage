@@ -145,6 +145,16 @@ test('a step that cannot find its target is marked, and the preview goes on', as
     stage.stages[1].steps[2].target.name = 'Add';
 });
 
+test('with Instant switched on, the preview plays through with nobody at the keys', async () => {
+    await stage.handle({ type: 'feature', id: 'instant', on: true });
+    await stage.play();   // nothing is pressed: it does not wait at any stage, nor at the end
+    await stage.handle({ type: 'feature', id: 'instant', on: false });
+    const steps = [...stage.stages.flatMap((s) => s.steps), ...stage.tail];
+    assert.ok(steps.every((step) => step.state === 'ok'), 'every step was played');
+    assert.equal(stage.mode, 'idle');
+    assert.equal(await page.locator('[data-demo]').count(), 0, 'nothing of the preview is left on the page');
+});
+
 test('the export has only what was chosen, and nothing that was typed to sign in', async () => {
     await stage.handle({ type: 'name', name: 'Shopping' });
     const folder = await stage.export();
