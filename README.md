@@ -10,9 +10,12 @@ address bar, back, forward and reload. A glass panel floats on either side:
   whenever the screen is worth talking about, type a name, press Enter.
 - **Right: options**, in tabs (Look, Pace, Run, Demo), and **Export demo**.
 
+What you record is kept as a **project** as you work, and is there the next time you start.
+
 ## Start it
 
-**The standalone app** needs nothing installed: no Node.js, no npm, no terminal.
+**The standalone app** needs nothing installed: no Node.js, no npm, no terminal. The zips
+are on the [releases page](https://github.com/saharshbishnoi/playwright-stage/releases).
 
 | System | What to do |
 |---|---|
@@ -26,6 +29,10 @@ first time: choose More info, then Run anyway. To put it in the Start menu, righ
 
 To open a web app or a saved demo straight away, name it after the program:
 `& '.\Playwright Stage.exe' https://your-app.example`
+
+After the address, if you need them: `--out <folder>` for where exports go, `--projects
+<folder>` for where projects are kept, and `--env <file>` for the file sign-in details are
+read from.
 
 **From this folder**, for working on the app itself, you need [Node.js](https://nodejs.org)
 20 or newer:
@@ -50,16 +57,45 @@ The first start fetches Electron, the program that shows the window (about 100 M
 5. **Press Present** (the screen icon). The app goes full screen with nothing but your
    web app, and plays the demo from the start, waiting at each stage for Right Arrow.
    Esc ends it. This is the demo itself: nothing else is needed to give it.
-6. **Save it** (Demo tab, Save) to open again another day. Closing the app without saving
-   loses the recording.
+6. **Close it when you like.** There is no Save to press: the demo is a project, kept a
+   moment after each change, and the app opens where you left off.
 
 **Export demo** is for when you want the demo as plain Playwright files instead, to run
 without this app or keep with your code: a folder appears under `Playwright Stage` in your
 home folder. Running those files needs Node.js.
 
+**Export pictures and video** (Demo tab) is for where the demo cannot be played at all: a
+slide, a page, a message. The demo plays once through with nobody at the keys, holding
+each stage for a moment, and the same folder gets `pictures/01 Name.png` and so on, one
+for each stage, and `demo.webm`, a video of the whole run. Both are the size the stage is
+at the time, so choose a size first.
+
 On a stage card: Rename, Join (take out the pause, keep the steps) and Remove; click its
-picture to see its steps. In the bar over the stage, the last button opens the browser's
-developer tools for your app.
+picture to see its steps. **Right-click a stage** to pick it, and Play plays that stage
+alone: the ones before it are run straight through to get there, and it ends where the
+stage ends. Right-click it again to let it go.
+
+In the bar over the stage, **the sizes** (1024×768, 1280×720, 1440×900, 1920×1080) each
+make the stage exactly that size with one press, by sizing the window around it; one your
+screen has no room for is greyed out. The last button opens the browser's developer tools
+for your app.
+
+## Projects
+
+A project is one demo: its address, its stages and steps, their pictures, and every
+option. It begins with the first thing you record and is kept by itself from then on. The
+Demo tab lists them, the one used last first:
+
+- **Press a project** to take it up in place of the one on the stage.
+- **New project** keeps the one on the stage and gives you an empty stage.
+- **Remove**, pressed twice, takes a project out for good.
+- **Open… and Save…** are still there, for a demo as a file of its own: to hand to someone,
+  or keep with your code. A demo opened from a file becomes a project.
+
+Projects are kept among your computer's application data, in `Playwright Stage/projects`
+(the Demo tab says where), one file each, in the same form Save writes. What you typed to
+sign in is never in one. Starting the app with an address begins a new project; starting
+it with nothing takes up the last one.
 
 ## Signing in
 
@@ -73,10 +109,29 @@ $env:DEMO_PASSWORD = 'your password'
 npm start
 ```
 
+To keep them between starts, put them in a file named `.env` instead, in the folder you
+start the app from (or, for the standalone app, in the `Playwright Stage` folder among
+your application data: the Demo tab says where). Copy `.env.example` to begin:
+
+```
+DEMO_USERNAME=sam@example.com
+DEMO_PASSWORD=your password
+```
+
+The file is read again before each preview, only names of this kind are taken from it,
+and a value set in the real environment is used in place of the file's. Git is told to
+leave `.env` out.
+
+**More than one login.** A demo that signs in as a second person reads
+`DEMO_USERNAME_2` and `DEMO_PASSWORD_2`, a third `_3`, and so on. While you record, a user
+name you type that is already one of the logins you have set is noted as that login; one
+that is new is given the first number that is free, and the password goes with the user
+name before it. So one `.env` can hold the logins of every demo you record.
+
 If they are not set when you start the app, the preview types what you typed while
 recording, which is kept in memory only and gone when the app closes. The exported demo has
-no such memory: it checks both are set and says so before it starts if one is missing.
-The Demo tab shows which of the two the demo reads and whether they are set.
+no such memory: it checks each is set and says so before it starts if one is missing.
+The Demo tab shows which names the demo reads and whether they are set.
 
 A field counts as the user name if the page marks it so, or if it is the first field of a
 form that also asks for a password.
@@ -114,7 +169,9 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
 ## Good to know
 
 - **The stage starts clean**, signed out and remembering nothing, each time the app opens
-  and each time you press Play, because that is how the exported demo starts.
+  and each time you press Play, because that is how the exported demo starts. (Your
+  projects are kept; what the browser remembers of the site is not.)
+- **The video is a WebM file**, which browsers, VLC and most slide and video tools open.
 - **Things are found by their words** (the button named "Add", the field labelled "Email"),
   and by position only when there are no words. If the wording or the data changes, record
   that part again or change the line in `demo.spec.ts`.
@@ -138,6 +195,9 @@ its own installer, checked against its published checksums).
 | `src/steps.mjs` | A recorded step, as a label, as a line of code and as an action |
 | `src/record-page.mjs` | Runs in the page; watches what you do and names each target |
 | `src/stage.mjs` | What the app knows and does: the recording, the preview, the messages from the panels |
+| `src/projects.mjs` | The folder of projects: keep, list, read, remove |
+| `src/env.mjs` | Sign-in details from the `.env` file |
+| `src/webm.mjs` | Tells a recorded video how long it is |
 | `electron/main.mjs` | The window: the stage view, the link to Playwright, the Insert key |
 | `electron/preload.cjs` | The only bridge between the panels' page and the app: send a message, be told what to draw |
 | `app/` | The panels and the browser bar: one page, one stylesheet, one script |
@@ -146,7 +206,8 @@ its own installer, checked against its published checksums).
 The site on the stage and the app are kept apart. The site runs sandboxed in a view with
 no access to the app and a memory of its own; the panels are a local page that may load
 only its own files. What the panels send is checked, and can only change the recording and
-its options: no message can name a file or a command, and exports go to one fixed folder.
+its options: no message can name a file or a command, exports go to one fixed folder, and
+a project is named by an id the app made, never by a path.
 
 Playwright reaches the stage through the browser's debugging port. It is open on this
 computer only, on a number chosen afresh each start, and closes with the app; while the app
@@ -173,5 +234,21 @@ signing: after `npm run package` there, run
 `codesign --force --deep --sign - "dist/Playwright Stage-Mac-arm64/Playwright Stage.app"`.
 
 `npm test` runs the tests. They need a browser (`$env:STAGE_BROWSER = 'msedge'; npm test`
-names one), and the test of the real window is skipped where there is no screen. To test a
-standalone build, name its program in `STAGE_APP`.
+names one, or gives the path of one), and the test of the real window is skipped where
+there is no screen. To test a standalone build, name its program in `STAGE_APP`.
+
+## Making a release
+
+The version is in `package.json`, and the app shows it at the foot of the right panel,
+over Export demo. To release, set the version, commit, and push a tag of the same number:
+
+```powershell
+npm version 0.4.0 --no-git-tag-version
+git commit -am "Version 0.4.0"
+git tag v0.4.0
+git push origin main v0.4.0
+```
+
+The tag starts `.github/workflows/release.yml`, which runs the tests, makes the standalone
+folders for Windows and Linux as above, zips them, and publishes them as a release on
+GitHub. If the tag and the version differ, or a test fails, nothing is published.
