@@ -1,8 +1,8 @@
 // The stage without its window: use the test site as a presenter would, name stages, play
 // the preview, and export. The page is an ordinary Playwright page, with no window.
 //
-// It needs a browser. STAGE_BROWSER names one (chrome, msedge or chromium); otherwise
-// Chrome, then Edge, then Playwright's own is tried.
+// It needs a browser. STAGE_BROWSER names one (chrome, msedge or chromium) or gives the
+// path of one; otherwise Chrome, then Edge, then Playwright's own is tried.
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -21,8 +21,9 @@ let out;
 before(async () => {
     site = await startSite();
     out = await mkdtemp(path.join(os.tmpdir(), 'stage-test-'));
-    for (const channel of process.env.STAGE_BROWSER ? [process.env.STAGE_BROWSER] : ['chrome', 'msedge', 'chromium']) {
-        browser = await chromium.launch({ channel: channel === 'chromium' ? undefined : channel }).catch(() => null);
+    for (const named of process.env.STAGE_BROWSER ? [process.env.STAGE_BROWSER] : ['chrome', 'msedge', 'chromium']) {
+        const which = /[\\/]/.test(named) ? { executablePath: named } : { channel: named === 'chromium' ? undefined : named };
+        browser = await chromium.launch(which).catch(() => null);
         if (browser) break;
     }
     assert.ok(browser, 'a browser could be opened');
