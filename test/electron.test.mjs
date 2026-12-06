@@ -74,7 +74,19 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.locator('.edit input').nth(1).fill('oat milk');
         await panels.locator('.edit input').nth(1).press('Enter');
         await panels.locator('.card li', { hasText: 'Type “oat milk”' }).waitFor();
+
+        // Or it is done again on the stage: what is typed there next takes the step's place.
+        await panels.locator('.card li', { hasText: 'Type “oat milk”' }).click();
+        await panels.locator('.edit .act', { hasText: 'Record again' }).click();
+        await panels.locator('.again-bar').waitFor();
+        await onStage.getByPlaceholder('What do we need?').click();
+        await onStage.keyboard.type('soy milk');
+        await panels.locator('.card li.again', { hasText: 'Type “soy milk”' }).waitFor();
+        await panels.locator('.again-bar .act', { hasText: 'Done' }).click();
+        await panels.locator('.again-bar').waitFor({ state: 'detached' });
+        assert.deepEqual(await panels.locator('.card li').allInnerTexts(), ['Type “soy milk”', 'Press Enter'], 'the step is in its place, and nothing was added after it');
         await panels.locator('.thumb').click();
+        await panels.locator('.card li').first().waitFor({ state: 'detached' });
 
         // Preview: it waits at the stage, then at the end, for Right Arrow.
         await panels.locator('#play').click();
@@ -109,7 +121,7 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.locator('#export').click();
         await panels.getByText('Saved to').waitFor();
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
-        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('oat milk'\);/);
+        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('soy milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
 
         // Pictures and video: the demo plays once through, and a picture of the stage, a video of
