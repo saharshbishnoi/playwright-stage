@@ -58,7 +58,8 @@ function drawSizes() {
     const box = $('screen').getBoundingClientRect();
     $('sizes').replaceChildren(...((view && view.sizes) || []).map((size) => {
         const button = make('button', 'size', `${size.width}\u00d7${size.height}`);
-        const now = Math.round(box.width) === size.width && Math.round(box.height) === size.height;
+        // Within a point is at that size: some desktops give a window a size that is not a whole number.
+        const now = Math.abs(box.width - size.width) < 1 && Math.abs(box.height - size.height) < 1;
         button.classList.toggle('on', now);
         button.setAttribute('aria-pressed', String(now));
         button.disabled = !size.fits;

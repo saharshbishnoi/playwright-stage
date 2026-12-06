@@ -123,8 +123,11 @@ async function start() {
 
     // The size of the stage as the panels' page last laid it out, and what the window has
     // around it: the panels, the bar, and the window's own frame.
+    // (Some desktops give a window a size that is not a whole number, so neither are these,
+    // and a stage within a point of a size is at that size.)
     let laid = { width: 0, height: 0 };
     let around = null;
+    const near = (a, b) => Math.abs(a - b) < 1;
     // The common sizes, and whether the screen the window is on has room for each.
     const sizes = () => {
         const room = screen.getDisplayMatching(win.getBounds()).workAreaSize;
@@ -138,8 +141,8 @@ async function start() {
     const fit = async ([width, height]) => {
         if (win.isMaximized()) win.unmaximize();
         for (let tries = 0; tries < 3 && alive() && around; tries++) {
-            if (laid.width === width && laid.height === height) break;
-            win.setSize(width + around.width, height + around.height);
+            if (near(laid.width, width) && near(laid.height, height)) break;
+            win.setSize(Math.round(width + around.width), Math.round(height + around.height));
             await new Promise((settled) => setTimeout(settled, 200));
         }
         if (!alive()) return;
@@ -196,12 +199,12 @@ async function start() {
             // Where the stage sits in the window, as the panels' page has laid it out.
             const at = ['x', 'y', 'width', 'height'].map((key) => Math.max(0, Math.round(Number(message[key]) || 0)));
             view.setBounds({ x: at[0], y: at[1], width: at[2], height: at[3] });
-            laid = { width: at[2], height: at[3] };
+            laid = { width: Number(message.width) || 0, height: Number(message.height) || 0 };
             // While presenting, the stage is the whole screen and there is nothing around it to measure.
             if (laid.width && laid.height && !stage.presenting && !win.isFullScreen()) {
                 const [width, height] = win.getSize();
                 const next = { width: width - laid.width, height: height - laid.height };
-                const changed = !around || around.width !== next.width || around.height !== next.height;
+                const changed = !around || !near(around.width, next.width) || !near(around.height, next.height);
                 around = next;
                 if (changed) stage.push();   // which sizes fit may have changed
             }

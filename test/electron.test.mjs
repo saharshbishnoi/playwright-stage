@@ -86,13 +86,13 @@ test('record, name a stage with Insert, preview and export, in the real window',
         // One press on a common size makes the stage exactly that size, where the screen has room for it.
         const size = panels.locator('.size:not([disabled])').first();
         if (await size.count()) {
-            const wanted = await size.innerText();
+            const [width, height] = (await size.innerText()).split('\u00d7').map(Number);
             await size.click();
-            await panels.waitForFunction((text) => {
+            await panels.waitForFunction(([w, h]) => {
                 const box = document.getElementById('screen').getBoundingClientRect();
-                return `${Math.round(box.width)}\u00d7${Math.round(box.height)}` === text;
-            }, wanted);
-            assert.equal(await panels.locator('.size.on').innerText(), wanted, 'the size the stage is at is marked');
+                return Math.abs(box.width - w) < 1 && Math.abs(box.height - h) < 1;
+            }, [width, height]);
+            assert.equal(await panels.locator('.size.on').innerText(), `${width}\u00d7${height}`, 'the size the stage is at is marked');
         }
 
         // Present: nothing but the stage, played from the start; Esc ends it.
