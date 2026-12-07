@@ -106,6 +106,13 @@ async function holdForKey(page, keys, note) {
     while (!page.isClosed()) {
         try {
             await page.evaluate(([keys, note]) => new Promise((done) => {
+                // The key is listened for on the page. If the keyboard was left in a frame within
+                // it, it is brought back here, or the key would be pressed there and never heard.
+                const holds = document.activeElement;
+                if (holds && (holds.tagName === 'IFRAME' || holds.tagName === 'FRAME')) {
+                    holds.blur();
+                    window.focus();
+                }
                 let pill = null;
                 if (note) {
                     pill = document.createElement('div');
