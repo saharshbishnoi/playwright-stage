@@ -168,7 +168,10 @@ function stepList(steps, doing, into) {
             li.classList.add('editing');
             li.appendChild(stepEditor(step));
         } else {
-            li.appendChild(make('span', 'label', step.label));
+            const label = make('span', 'label', step.label);
+            // A step that missed in the last preview says why, under its name.
+            if (step.state === 'missed' && step.why) label.appendChild(make('span', 'why', step.why));
+            li.appendChild(label);
         }
         if (!playing && editing !== step.id) {
             li.title = 'Press to change or remove, drag to move';
