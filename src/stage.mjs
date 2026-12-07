@@ -654,7 +654,7 @@ export class Stage {
         this.stopped = false;
         this.say = shots ? 'Taking pictures and filming: the demo plays once through.' : '';
         this.readEnv();   // sign-in details are read live, from the file as from the environment
-        this.at = { stage: 0, step: 0, waiting: false };
+        this.at = { stage: from, step: 0, waiting: false };   // a stage played alone is the one marked from the first
         this.push();
 
         let undress = async () => {};
