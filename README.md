@@ -1,5 +1,7 @@
 # Playwright Stage
 
+**[See it in pictures: saharshbishnoi.github.io/playwright-stage](https://saharshbishnoi.github.io/playwright-stage/)**
+
 Record a web app demo as named stages, preview it, and export a folder that plays it with
 plain Playwright while you talk.
 
@@ -223,6 +225,9 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
   that is one big link is found by the heading you pressed in it.
 - **Enter in a form is one step.** It sends the form by pressing its button for you; only
   the key is recorded.
+- **A field the page swaps when it is pressed** (a search box that becomes a box with
+  suggestions) keeps its press as a step of its own, so the field typed into is there when
+  the demo plays.
 - **Each way of finding a thing is checked with Playwright** as you record, and the ways
   that hold are kept with the step. If the first stops finding one thing and one only, the
   preview uses the next, and so does the exported demo: such a step is written there as
