@@ -25,6 +25,14 @@
 //
 //     { by: 'role', role, name } | { by: 'label' | 'placeholder' | 'text' | 'title' | 'alt', text }
 //     { by: 'testid', text } | { by: 'css', text }
+//
+// A thing that is one of several alike is found by what it is in, as well:
+//
+//     { by: 'role', role: 'button', name: 'Edit', in: { css: 'tr', has: 'Green tea' } }
+//     { ..., in: { testid: 'order-17' } }
+//
+// And a target may carry other ways to find the same thing, in `also`: when the first no
+// longer finds one thing and one only, the preview tries those (see `pick`).
 
 // A random key: digits only, or small letters and digits. It never begins with 0 (so it
 // reads the same as a number) nor, with letters, with a digit.
@@ -46,31 +54,63 @@ export function quote(text) {
 // The Playwright call that finds a target, without the leading `page.`.
 export function targetCode(target) {
     const text = quote(target.text ?? '');
+    // What it is in comes first: the row or card, and then the thing within it.
+    const within = !target.in ? '' : target.in.testid ? `getByTestId(${quote(target.in.testid)}).`
+        : `locator(${quote(target.in.css)}).filter({ hasText: ${quote(target.in.has)} }).`;
     switch (target.by) {
-        case 'role': return `getByRole(${quote(target.role)}, { name: ${quote(target.name)}, exact: true })`;
-        case 'label': return `getByLabel(${text}, { exact: true })`;
-        case 'placeholder': return `getByPlaceholder(${text}, { exact: true })`;
-        case 'text': return `getByText(${text}, { exact: true })`;
-        case 'title': return `getByTitle(${text}, { exact: true })`;
-        case 'alt': return `getByAltText(${text}, { exact: true })`;
-        case 'testid': return `getByTestId(${text})`;
-        default: return `locator(${text})`;
+        case 'role': return `${within}getByRole(${quote(target.role)}, { name: ${quote(target.name)}, exact: true })`;
+        case 'label': return `${within}getByLabel(${text}, { exact: true })`;
+        case 'placeholder': return `${within}getByPlaceholder(${text}, { exact: true })`;
+        case 'text': return `${within}getByText(${text}, { exact: true })`;
+        case 'title': return `${within}getByTitle(${text}, { exact: true })`;
+        case 'alt': return `${within}getByAltText(${text}, { exact: true })`;
+        case 'testid': return `${within}getByTestId(${text})`;
+        default: return `${within}locator(${text})`;
     }
 }
 
 // The same target as a live Playwright locator on a page.
 export function locate(page, target) {
     const exact = { exact: true };
+    const within = !target.in ? page : target.in.testid ? page.getByTestId(target.in.testid)
+        : page.locator(target.in.css).filter({ hasText: target.in.has });
     switch (target.by) {
-        case 'role': return page.getByRole(target.role, { name: target.name, exact: true });
-        case 'label': return page.getByLabel(target.text, exact);
-        case 'placeholder': return page.getByPlaceholder(target.text, exact);
-        case 'text': return page.getByText(target.text, exact);
-        case 'title': return page.getByTitle(target.text, exact);
-        case 'alt': return page.getByAltText(target.text, exact);
-        case 'testid': return page.getByTestId(target.text);
-        default: return page.locator(target.text);
+        case 'role': return within.getByRole(target.role, { name: target.name, exact: true });
+        case 'label': return within.getByLabel(target.text, exact);
+        case 'placeholder': return within.getByPlaceholder(target.text, exact);
+        case 'text': return within.getByText(target.text, exact);
+        case 'title': return within.getByTitle(target.text, exact);
+        case 'alt': return within.getByAltText(target.text, exact);
+        case 'testid': return within.getByTestId(target.text);
+        default: return within.locator(target.text);
     }
+}
+
+// The thing a step acts on, for a preview. With other ways to find it in reserve, the first
+// way is given a moment to itself, and then whichever way finds one thing and one only is
+// taken. If none does in the time allowed, what comes back is marked `missed`, with why,
+// so the preview can say so at once instead of waiting all over again.
+export async function pick(page, target, wait) {
+    const first = locate(page, target);
+    if (!target.also || !target.also.length) return first;
+    const ways = [first, ...target.also.map((way) => locate(page, way))];
+    const began = Date.now();
+    let count = 0;
+    for (;;) {
+        const waited = Date.now() - began;
+        // The reserve is not called on at once: a page still loading may fit a poorer way before the best one.
+        for (const way of waited < Math.min(1500, wait / 3) ? [first] : ways) {
+            const fits = await way.count().catch(() => 0);
+            if (way === first) count = fits;
+            if (fits === 1) return way;
+        }
+        if (waited > wait) break;
+        await new Promise((soon) => setTimeout(soon, 120));
+    }
+    first.missed = new Error(count > 1
+        ? `strict mode violation: ${targetCode(target)} resolved to ${count} elements`
+        : `Timeout ${wait}ms exceeded waiting for ${targetCode(target)}`);
+    return first;
 }
 
 // Two targets are the same thing if they are found the same way.
@@ -79,7 +119,10 @@ export const sameTarget = (a, b) => Boolean(a && b) && targetCode(a) === targetC
 // A few words for a target, for the stages panel.
 function targetName(target) {
     const name = target.by === 'role' ? target.name : target.text;
-    return name.length > 28 ? `${name.slice(0, 27)}…` : name;
+    const short = name.length > 28 ? `${name.slice(0, 27)}…` : name;
+    // One of several alike is named with what it is in: "Edit (Green tea)".
+    const box = target.in && (target.in.has || target.in.testid);
+    return box ? `${short} (${box.length > 20 ? `${box.slice(0, 19)}…` : box})` : short;
 }
 
 // A step in a few words, for the stages panel.
@@ -131,11 +174,30 @@ export function stepCode(step, { keyName = () => 'key' } = {}) {
     }
 }
 
+// Why a step did not go through, in a few words, from what Playwright said of it. This is
+// what tells a recording that needs another way to find a thing from an app that was not
+// ready, or a thing that was covered.
+export function whyMissed(error) {
+    const said = String((error && error.message) || error || '');
+    const many = /resolved to (\d+) elements/.exec(said);
+    if (many) return `${many[1]} things on the page fit these words: it has to be one`;
+    if (/intercepts pointer events/.test(said)) return 'it was found, but something else was in front of it';
+    if (/element is not visible/.test(said)) return 'it was found, but could not be seen';
+    if (/element is not enabled/.test(said)) return 'it was found, but was switched off';
+    if (/element is not stable/.test(said)) return 'it was found, but would not stay still';
+    if (/outside of the viewport/.test(said)) return 'it was found, but off the screen';
+    if (/Timeout \d+ms exceeded|waiting for/.test(said)) {
+        return /locator resolved to/.test(said) ? 'it was found, but could not be used in time' : 'nothing on the page fit these words in time';
+    }
+    return said.split('\n')[0].replace(/^[\w.]+: /, '').slice(0, 140) || 'it did not go through';
+}
+
 // Play a step on a page. `typed` is what was typed while recording into a field whose text
 // comes from the environment: it is used only if that variable is not set.
 // `hold` waits for the presenter at a handover. `keyFor(key)` gives this run's random key.
-export async function runStep(page, step, { typed = '', hold, keyFor = (key) => randomKey(key.kind, key.length) } = {}) {
-    const on = step.target ? locate(page, step.target) : null;
+// `wait` is how long a thing is looked for when there is more than one way to find it.
+export async function runStep(page, step, { typed = '', hold, keyFor = (key) => randomKey(key.kind, key.length), wait = 8000 } = {}) {
+    const on = step.target ? await pick(page, step.target, wait) : null;
     switch (step.do) {
         case 'goto': return page.goto(step.url);
         case 'click': case 'dblclick': case 'check': case 'uncheck': return on[step.do]();
