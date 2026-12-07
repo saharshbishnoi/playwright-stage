@@ -120,6 +120,7 @@ export class Stage {
         this.keys = new Map();     // key id -> { kind, length, id, value }: the random keys typed in this recording, as they stand on the page
         this.lastKey = 0;          // the id of the key inserted last, to insert the same again
         this.redo = null;          // while a step or a stage is being recorded again: see recordAgain
+        this.cleared = null;       // the recording as it was before Clear, while that can still be undone
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
         this.readEnv();
@@ -172,6 +173,7 @@ export class Stage {
             exported: Boolean(this.exported),
             presenting: this.presenting,
             keyAgain: this.keys.has(this.lastKey),   // whether there is a random key to insert again
+            cleared: this.#canUnclear(),             // whether a Clear can still be undone
             // What is being recorded again, if anything: the stage it is in (0: the steps since
             // the last stage), whether it is the whole stage, and the steps standing in its place now.
             redo: this.redo && {
@@ -284,12 +286,22 @@ export class Stage {
                 if (!playing) this.tail.pop();
                 break;
             case 'clear':
-                if (!playing) {
+                // Take out everything recorded, at one press. What was there is remembered
+                // until something new is recorded, so a press by mistake can be undone.
+                if (!playing && (this.stages.length || this.tail.length)) {
+                    this.cleared = { stages: this.stages, tail: this.tail, typed: new Map(this.typed) };
                     this.stages = [];
                     this.tail = [];
                     this.typed.clear();
                     this.keys.clear();
                     this.exported = '';
+                    this.say = 'Cleared the recording.';
+                }
+                break;
+            case 'unclear':
+                if (!playing && this.#canUnclear()) {
+                    ({ stages: this.stages, tail: this.tail, typed: this.typed } = this.cleared);
+                    this.cleared = null;
                     this.say = '';
                 }
                 break;
@@ -361,6 +373,11 @@ export class Stage {
                 return;
         }
         this.push();
+    }
+
+    // A Clear can be undone for as long as nothing has been recorded since.
+    #canUnclear() {
+        return Boolean(this.cleared) && !this.stages.length && !this.tail.length;
     }
 
     // Where a step is: the list it is in (a stage's steps, or the steps since the last
@@ -758,6 +775,7 @@ export class Stage {
     // on the stage is kept first, unless it has just been removed.
     async fresh(keepFirst = true) {
         this.#endRedo(true);
+        this.cleared = null;
         if (keepFirst) this.keep();
         this.project = '';
         this.kept = '';
@@ -803,6 +821,7 @@ export class Stage {
             return this.push();
         }
         this.#endRedo(true);
+        this.cleared = null;
         this.keep();   // the project on the stage, before another takes its place
         this.project = project;
         this.kept = '';
