@@ -39,6 +39,9 @@ const KINDS = [...SEEN, 'check', 'uncheck', 'goto', 'back', 'forward', 'reload']
 const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select'];        // the kinds that need a target
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
+// The roles a thing is asked for by, when Playwright says what it is and what it is called.
+const ASKED_BY = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option',
+    'treeitem', 'textbox', 'searchbox', 'combobox', 'spinbutton', 'slider', 'heading', 'img', 'cell', 'gridcell', 'row', 'listitem'];
 
 // An address as typed, made whole: "localhost:3000" and "example.com" both work.
 export function wholeAddress(typed) {
@@ -559,6 +562,17 @@ export class Stage {
         const { page } = this;
         if (!mark || typeof page.locator !== 'function') return;
         const ways = [seen, ...(Array.isArray(others) ? others.slice(0, 8) : [])].map((way) => tidyTarget(way, false)).filter(Boolean);
+        // What Playwright itself calls the thing (a link named "2 Curate") is the surest way of
+        // all, when it finds one thing: it goes before the recorder's readings of the same,
+        // though after a test id, a label or a placeholder, which say more of a field.
+        const named = await this.#nameOf(mark);
+        if (named) {
+            const same = (way) => way.by === 'role' && way.role === named.role && way.name === named.name;
+            const inside = ways.find((way) => way.in);
+            const fresh = [named, ...(inside ? [{ ...named, in: inside.in }] : [])].filter((way) => !ways.some((had) => same(had) && JSON.stringify(had.in) === JSON.stringify(way.in)));
+            const after = ways.findIndex((way) => !['testid', 'label', 'placeholder'].includes(way.by) || way.in);
+            ways.splice(after < 0 ? ways.length : after, 0, ...fresh);
+        }
         const holds = [];
         for (const way of ways) {
             const fits = await Promise.race([
@@ -585,6 +599,30 @@ export class Stage {
             }
         }
         if (changed) this.push();
+    }
+
+    // What Playwright calls a thing that was touched: its role and its name, as Playwright
+    // itself works them out (which is how it will look for it). Nothing, if it has no role
+    // that things are asked for by, or no name.
+    async #nameOf(mark) {
+        const { page } = this;
+        const asked = `asked-${mark}`;
+        const flag = (number, value) => page.evaluate(([n, v]) => {
+            const touched = window.__stageSawMarked && window.__stageSawMarked(n);
+            if (!touched) return false;
+            if (v) touched.setAttribute('data-stage-asked', v); else touched.removeAttribute('data-stage-asked');
+            return true;
+        }, [number, value]).catch(() => false);
+        if (!await flag(mark, asked)) return null;
+        // The thing is told to Playwright by a passing mark of its own, taken off again at once.
+        const told = await page.locator(`[data-stage-asked="${asked}"]`).ariaSnapshot({ timeout: 1500 }).catch(() => '');
+        await flag(mark, '');
+        const first = told.split('\n')[0].replace(/^- '(.*)':?$/, (all, inner) => `- ${inner.replace(/''/g, "'")}`);
+        const said = /^- ([a-z]+) "((?:[^"\\]|\\.)*)"/.exec(first);
+        if (!said || !ASKED_BY.includes(said[1])) return null;
+        let name = '';
+        try { name = JSON.parse(`"${said[2]}"`); } catch { return null; }
+        return name && name.length <= 120 ? { by: 'role', text: '', role: said[1], name } : null;
     }
 
     // Add a step to the recording: at the end or, while recording again, in the place of
