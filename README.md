@@ -93,6 +93,11 @@ the order. With a stage's steps showing, press a step to change the words its ta
 found by and what it types (or chooses, presses, opens), or to take the step out; drag a
 step to another place, in its own stage or another.
 
+**Clear** (the last of the buttons under Add stage) takes out everything recorded at one
+press, as in Playwright's own recorder, and leaves the site where it is. **Undo** appears
+beside the message at the foot of the right panel, and brings it all back until you record
+something new.
+
 **Record a step or a stage again.** Put the site where the step happens (by hand, or by
 playing the stages before it one at a time), press the step and choose **Record again**:
 what you do next on the site takes that step's place, where it stands, however many
