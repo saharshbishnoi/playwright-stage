@@ -127,7 +127,7 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.locator('#export').click();
         await panels.getByText('Saved to').waitFor();
         const spec = await readFile(path.join(out, 'My demo', 'demo.spec.ts'), 'utf8');
-        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)\.fill\('soy milk'\);/);
+        assert.match(spec, /getByPlaceholder\('What do we need\?', \{ exact: true \}\)[^\n]*\.fill\('soy milk'\);/);
         assert.match(spec, /\/\/ Stage 1: Add milk/);
 
         // Pictures and video: the demo plays once through, and a picture of the stage, a video of

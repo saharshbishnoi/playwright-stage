@@ -226,7 +226,7 @@ test('the export has only what was chosen, and nothing that was typed to sign in
     assert.equal(folder, path.join(out, 'Shopping'));
     const spec = await readFile(path.join(folder, 'demo.spec.ts'), 'utf8');
     assert.match(spec, /\/\/ Stage 1: Add milk/);
-    assert.match(spec, /getByLabel\('Email', \{ exact: true \}\)\.fill\(process\.env\.DEMO_USERNAME \|\| ''\);/);
+    assert.match(spec, /getByLabel\('Email', \{ exact: true \}\)[^\n]*\.fill\(process\.env\.DEMO_USERNAME \|\| ''\);/);
     const helper = await readFile(path.join(folder, 'demo-helper.ts'), 'utf8');
     assert.doesNotMatch(helper, /keyBadges/, 'key badges were switched off');
     assert.match(helper, /async function smoothScroll\(/);

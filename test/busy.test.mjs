@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { anyOf } from '../src/kit.mjs';
 import { Stage } from '../src/stage.mjs';
 import { stepCode } from '../src/steps.mjs';
 import { startSite } from './site.mjs';
@@ -44,7 +45,7 @@ async function settled() {
     for (let tries = 0; tries < 40; tries++) {
         await page.waitForTimeout(50);
         const last = stage.tail.at(-1);
-        if (last && last.target && (last.target.also || last.target !== last.seen)) return last;
+        if (last && last.target && last.target !== last.seen) return last;
     }
     return stage.tail.at(-1);
 }
@@ -63,7 +64,8 @@ test('one of several alike is found by the row it is in, wherever that row has g
     await page.getByRole('row', { name: 'Green tea' }).getByRole('button', { name: 'Edit' }).click();
     const step = await settled();
     assert.equal(await said(), 'Editing Green tea');
-    assert.deepEqual({ ...step.target, also: undefined }, { by: 'role', text: '', role: 'button', name: 'Edit', in: { css: 'tr', has: 'Green tea' }, also: undefined });
+    // Found by its row and by nothing else: its place in the table is not kept in reserve, for the rows may move.
+    assert.deepEqual(step.target, { by: 'role', text: '', role: 'button', name: 'Edit', in: { css: 'tr', has: 'Green tea' } });
     assert.equal(stepCode(step), "await page.locator('tr').filter({ hasText: 'Green tea' }).getByRole('button', { name: 'Edit', exact: true }).click();");
     assert.equal(stage.view().tail.at(-1).label, 'Click Edit (Green tea)');
 
@@ -194,4 +196,19 @@ test('things are found by what they say of themselves, not by where they stand',
     assert.deepEqual(stage.tail.map((step) => step.state), Array(stage.tail.length).fill('ok'));
     assert.deepEqual(await page.evaluate(() => window.heard), ['Signed in as sam', 'Went to #kitchen', 'Went to #check', 'kind: table', 'Went to #reports-mine']);
     assert.doesNotMatch(JSON.stringify(stage.saved()), /typed-secret/);
+});
+
+test('the exported demo chooses among the ways to a thing as the preview does', async () => {
+    await page.goto(`${site.url}busy.html`);
+    await page.waitForLoadState('networkidle');
+    // The first way finds nothing, the second three things, the third the one thing meant.
+    await anyOf([page.getByText('No such words'), page.getByRole('button', { name: 'Edit' }), page.locator('#star')], 2400).click();
+    assert.equal(await said(), 'Starred');
+    // The first way is taken at once when it holds, and typing, choosing and the rest go the same way.
+    const began = Date.now();
+    await anyOf([page.locator('#kind'), page.locator('#origin')], 5000).selectOption('file');
+    assert.equal(await said(), 'kind: file');
+    assert.ok(Date.now() - began < 1000, 'no waiting when the first way holds');
+    // With no way that holds, the first says so as Playwright would.
+    await assert.rejects(anyOf([page.getByText('No such words'), page.getByText('Nor these')], 300).click({ timeout: 300 }), /Timeout 300ms exceeded/);
 });

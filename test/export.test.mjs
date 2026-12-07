@@ -82,3 +82,29 @@ test('a random key is made at the start of each run and typed wherever it stands
     assert.equal(stepLabel({ do: 'fill', target: { by: 'label', text: 'Order' }, text: 'order-{key}', random: order }), 'Type “order-‹6 digits›”');
     assert.doesNotMatch(demoFiles(model)['demo.spec.ts'], /randomKey/, 'a demo with no key has nothing of keys in it');
 });
+
+test('a thing with more than one way to find it is exported with them all, for the helper to choose among', () => {
+    const several = {
+        name: 'Ways', url: 'http://shop.test/', options: defaults(), stages: [],
+        tail: [
+            { do: 'click', target: { by: 'role', text: '', role: 'button', name: 'Add', also: [{ by: 'text', text: 'Add' }, { by: 'css', text: '#add' }] } },
+            { do: 'fill', target: { by: 'label', text: 'Name', also: [{ by: 'css', text: 'input[name="n"]' }] }, text: 'tea' },
+            { do: 'click', target: { by: 'text', text: 'Only one way' } },
+        ],
+    };
+    const files = demoFiles(several);
+    const spec = files['demo.spec.ts'];
+    assert.match(spec, /import \{ test, oneOf \} from '\.\/demo-helper';/);
+    assert.ok(spec.includes("await oneOf(page.getByRole('button', { name: 'Add', exact: true }), page.getByText('Add', { exact: true }), page.locator('#add')).click();"));
+    assert.ok(spec.includes("await oneOf(page.getByLabel('Name', { exact: true }), page.locator('input[name=\"n\"]')).fill('tea');"));
+    assert.ok(spec.includes("await page.getByText('Only one way', { exact: true }).click();"), 'a thing with one way is written plainly');
+    assert.match(files['demo-helper.ts'], /export const oneOf = \(\.\.\.ways\) => anyOf\(ways, FEEL\.patience\);/);
+    assert.match(files['demo-helper.ts'], /\/\/ One thing, by whichever of several ways finds it and nothing else\./);
+    assert.match(files['demo-helper.ts'], /function anyOf\(ways, wait\) \{/);
+
+    // Without failing softly there is no patience to go by, and a demo with one way to everything has none of this.
+    several.options.features.failSoftly = false;
+    assert.match(demoFiles(several)['demo-helper.ts'], /anyOf\(ways, 8000\)/);
+    const plain = demoFiles(model);
+    assert.doesNotMatch(plain['demo.spec.ts'] + plain['demo-helper.ts'], /oneOf|anyOf/);
+});
