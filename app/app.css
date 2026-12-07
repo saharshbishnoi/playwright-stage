@@ -46,7 +46,13 @@ svg { width: 12px; height: 12px; fill: currentColor; display: block; }
 .side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .stages { flex: 1; }
 .tools { flex: none; display: grid; gap: 6px; padding: 10px; }
-.bar { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14px; }
+/* Record, play, play one, present and stop: side by side under Add stage, each wide enough to hit without aiming. */
+.controls { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.controls .ib { width: auto; height: 30px; border-radius: 9px; background: var(--fill); border: 1px solid var(--line); }
+.controls .ib:hover { background: rgba(255, 255, 255, .9); border-color: rgba(20, 24, 30, .24); box-shadow: none; }
+.controls .ib svg { width: 13px; height: 13px; }
+.controls .ib.live { border-color: var(--accent); background: rgba(46, 173, 51, .12); }
+.bar { display: flex; align-items: center; gap: 4px; padding: 12px 10px 8px 14px; }
 .bar b { font-weight: 400; font-size: 13px; letter-spacing: .01em; flex: 1; }
 /* Lists that outgrow their panel scroll, with a thin bar that stays out of the way. */
 .list, .body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(20, 24, 30, .22) transparent; }
