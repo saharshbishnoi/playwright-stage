@@ -216,6 +216,13 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
 - **Things are found by their words** (the button named "Add", the field labelled "Email"),
   and by position only when there are no words. One of several alike, such as the Edit
   button of every row, is found by the row it is in: "Edit, in the row that says Green tea".
+- **A thing goes by the name Playwright gives it**, which is how Playwright will look for
+  it: a link whose count is for the eye only is "2 Check", not "2 Check 8 checked". Where
+  there is no name to go by, it is found by what it says of itself (a password field, where
+  a link goes, a list's first choice) before ever by where it stands on the page. A card
+  that is one big link is found by the heading you pressed in it.
+- **Enter in a form is one step.** It sends the form by pressing its button for you; only
+  the key is recorded.
 - **Each way of finding a thing is checked with Playwright** as you record, and the ways
   that hold are kept with the step. If the first stops finding one thing and one only, the
   preview uses the next. The exported `demo.spec.ts` has the first way only: if the wording
