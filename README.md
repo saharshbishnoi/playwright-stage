@@ -314,3 +314,9 @@ folders for Windows and Linux as above, zips them, and publishes them as a relea
 GitHub. If the tag and the version differ, or a test fails, nothing is published. Every
 push to `main` runs the tests too (`.github/workflows/test.yml`), so a release is best
 tagged once that run is green.
+
+## License
+
+Playwright Stage is under the [Apache License 2.0](LICENSE), the same license as
+[Playwright](https://github.com/microsoft/playwright). The standalone app also carries
+Playwright and Electron, each under its own license.

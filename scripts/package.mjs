@@ -75,8 +75,9 @@ rmSync(path.join(resources, 'default_app.asar'), { force: true });
 const app = path.join(resources, 'app');
 for (const folder of ['electron', 'app', 'src', 'assets']) cpSync(path.join(root, folder), path.join(app, folder), { recursive: true });
 cpSync(path.join(root, 'node_modules', 'playwright-core'), path.join(app, 'node_modules', 'playwright-core'), { recursive: true });
+cpSync(path.join(root, 'LICENSE'), path.join(app, 'LICENSE'));
 writeFileSync(path.join(app, 'package.json'), `${JSON.stringify({
-    name: mine.name, productName: NAME, version: mine.version, description: mine.description,
+    name: mine.name, productName: NAME, version: mine.version, description: mine.description, license: mine.license,
     type: 'module', main: mine.main,
     dependencies: { 'playwright-core': mine.dependencies['playwright-core'] },
 }, null, 4)}\n`);
