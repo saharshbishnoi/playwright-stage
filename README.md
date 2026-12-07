@@ -225,15 +225,19 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
   the key is recorded.
 - **Each way of finding a thing is checked with Playwright** as you record, and the ways
   that hold are kept with the step. If the first stops finding one thing and one only, the
-  preview uses the next. The exported `demo.spec.ts` has the first way only: if the wording
-  or the data changes there, change that line.
+  preview uses the next, and so does the exported demo: such a step is written there as
+  `oneOf(first way, second way)`, which the helper chooses among.
 - **A step that misses says why** under its name, once you open the stage's steps: nothing
   fit its words, several things did, something was in front of it, it was switched off.
   That tells a recording that needs redoing from an app that was not ready.
 - **Choosing a file** happens in a window of the computer's own, so it is recorded as a
   handover: the demo waits while you choose, then you press Right Arrow.
-- **Not recorded:** dragging, hovering, and what happens inside a page shown within the
-  page (a frame). Add those lines by hand, or with `npx playwright codegen`.
+- **Pointing, dragging and frames are recorded.** Resting the mouse on a thing becomes a
+  step only when it is what opened the menu you then pressed something in (Alt + H records a
+  pointing by hand, for anything else). A thing dragged and dropped is one step, whether
+  the page uses the browser's own dragging or follows the mouse itself. What you do in a
+  page shown within the page (a frame) is found through that frame.
+- **Not recorded:** drawing on a canvas, and what happens in another window or tab.
 - **Links that open a new window** open on the stage instead.
 - **The site cannot use** the camera, microphone, location or notifications on the stage.
 
