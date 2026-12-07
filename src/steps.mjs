@@ -118,6 +118,8 @@ export const sameTarget = (a, b) => Boolean(a && b) && targetCode(a) === targetC
 
 // A few words for a target, for the stages panel.
 function targetName(target) {
+    // A thing known only by what is in it (a list by its first choice) goes by that.
+    if (target.by === 'css' && target.text === ':scope' && target.in) return target.in.has || target.in.testid;
     const name = target.by === 'role' ? target.name : target.text;
     const short = name.length > 28 ? `${name.slice(0, 27)}…` : name;
     // One of several alike is named with what it is in: "Edit (Green tea)".
