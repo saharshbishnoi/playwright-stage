@@ -11,6 +11,9 @@
 //     { do: 'back' | 'forward' | 'reload' }   the buttons of the browser bar
 //     { do: 'select', target, value }
 //     { do: 'press', key, target? }           no target means "wherever the keyboard is"
+//     { do: 'hover', target }                 rest the mouse on a thing, to open what opens under it
+//     { do: 'drag', target, to, from?, at? }  pick a thing up and put it down on another; `from` and
+//                                             `at` are where on each, in pixels from its corner
 //     { do: 'handover', note }                something only the presenter can do by hand
 //
 // What is typed may hold a random key, made afresh each time the demo runs so that it
@@ -30,6 +33,10 @@
 //
 //     { by: 'role', role: 'button', name: 'Edit', in: { css: 'tr', has: 'Green tea' } }
 //     { ..., in: { testid: 'order-17' } }
+//
+// A thing in a frame within the page says which, outermost first:
+//
+//     { by: 'label', text: 'Card number', frame: ['iframe[name="pay"]'] }
 //
 // And a target may carry other ways to find the same thing, in `also`: when the first no
 // longer finds one thing and one only, the preview tries those (see `pick`).
@@ -54,9 +61,10 @@ export function quote(text) {
 // The Playwright call that finds a target, without the leading `page.`.
 export function targetCode(target) {
     const text = quote(target.text ?? '');
-    // What it is in comes first: the row or card, and then the thing within it.
-    const within = !target.in ? '' : target.in.testid ? `getByTestId(${quote(target.in.testid)}).`
-        : `locator(${quote(target.in.css)}).filter({ hasText: ${quote(target.in.has)} }).`;
+    // What it is in comes first: the frame, then the row or card, and then the thing within it.
+    const frames = (target.frame || []).map((frame) => `frameLocator(${quote(frame)}).`).join('');
+    const within = frames + (!target.in ? '' : target.in.testid ? `getByTestId(${quote(target.in.testid)}).`
+        : `locator(${quote(target.in.css)}).filter({ hasText: ${quote(target.in.has)} }).`);
     switch (target.by) {
         case 'role': return `${within}getByRole(${quote(target.role)}, { name: ${quote(target.name)}, exact: true })`;
         case 'label': return `${within}getByLabel(${text}, { exact: true })`;
@@ -72,8 +80,9 @@ export function targetCode(target) {
 // The same target as a live Playwright locator on a page.
 export function locate(page, target) {
     const exact = { exact: true };
-    const within = !target.in ? page : target.in.testid ? page.getByTestId(target.in.testid)
-        : page.locator(target.in.css).filter({ hasText: target.in.has });
+    const frame = (target.frame || []).reduce((root, css) => root.frameLocator(css), page);
+    const within = !target.in ? frame : target.in.testid ? frame.getByTestId(target.in.testid)
+        : frame.locator(target.in.css).filter({ hasText: target.in.has });
     switch (target.by) {
         case 'role': return within.getByRole(target.role, { name: target.name, exact: true });
         case 'label': return within.getByLabel(target.text, exact);
@@ -141,6 +150,8 @@ export function stepLabel(step) {
             return `Type “${step.text.length > 18 ? `${step.text.slice(0, 17)}…` : step.text}”`;
         }
         case 'select': return `Choose ${step.value} in ${targetName(step.target)}`;
+        case 'hover': return `Point at ${targetName(step.target)}`;
+        case 'drag': return `Drag ${targetName(step.target)} to ${targetName(step.to)}`;
         case 'press': return `Press ${step.key.replace(/\+/g, ' + ')}`;
         case 'handover': return `By hand: ${step.note}`;
         case 'back': return 'Go back';
@@ -169,6 +180,12 @@ export function stepCode(step, { keyName = () => 'key' } = {}) {
         case 'fill': return step.env ? `await ${on}.fill(process.env.${step.env} || '');`
             : `await ${on}.fill(${quote(step.text)});`;
         case 'select': return `await ${on}.selectOption(${quote(step.value)});`;
+        case 'hover': return `await ${on}.hover();`;
+        case 'drag': {
+            // Picked up and put down by the first way to each: where on each is part of the doing.
+            const where = [step.from && `sourcePosition: { x: ${step.from.x}, y: ${step.from.y} }`, step.at && `targetPosition: { x: ${step.at.x}, y: ${step.at.y} }`].filter(Boolean);
+            return `await ${way(step.target)}.dragTo(${way(step.to)}${where.length ? `, { ${where.join(', ')} }` : ''});`;
+        }
         case 'press': return step.target ? `await ${on}.press(${quote(step.key)});`
             : `await page.keyboard.press(${quote(step.key)});`;
         case 'handover': return `await page.pause();   // by hand: ${step.note}, then press Right Arrow`;
@@ -210,6 +227,8 @@ export async function runStep(page, step, { typed = '', hold, keyFor = (key) => 
             if (step.random) return on.fill(step.text.split('{key}').join(keyFor(step.random)));
             return on.fill(step.env ? (process.env[step.env] ?? typed) : step.text);
         case 'select': return on.selectOption(step.value);
+        case 'hover': return on.hover();
+        case 'drag': return on.dragTo(await pick(page, step.to, wait), { ...(step.from ? { sourcePosition: step.from } : {}), ...(step.at ? { targetPosition: step.at } : {}) });
         case 'press': return on ? on.press(step.key) : page.keyboard.press(step.key);
         case 'handover': return hold ? hold(step.note) : undefined;
         case 'back': return page.goBack();
