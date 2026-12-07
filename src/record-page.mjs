@@ -1,8 +1,10 @@
 // The recorder: runs inside the page on the stage and tells the app what the presenter does.
 // It only watches. Clicks, typing and keys reach the page exactly as they would without it.
 //
-// For each thing touched it works out a target (see steps.mjs): the plainest way to find
-// that thing which, on the page as it is now, finds it and nothing else.
+// For each thing touched it works out the ways of finding it (see steps.mjs), plainest
+// first: each finds that thing and nothing else, as far as can be told from in here. The
+// app then asks Playwright itself which of them hold (see `#refine` in stage.mjs), keeps
+// the first that does as the target and the rest in reserve.
 
 export function recordPage(bindingName) {
     if (window !== window.top) return;   // only the page itself, not frames inside it
@@ -15,6 +17,23 @@ export function recordPage(bindingName) {
     };
     const all = (selector) => [...document.querySelectorAll(selector)].filter(seen);
     const only = (list) => list.length === 1;
+
+    // The things touched are numbered, so the app can ask after one by its number.
+    const marked = new Map();
+    const numbers = new WeakMap();
+    let lastNumber = Math.floor(Math.random() * 1e9);   // never a number another page has used
+    function markOf(el) {
+        let number = numbers.get(el);
+        if (!number) {
+            number = ++lastNumber;
+            numbers.set(el, number);
+        }
+        marked.delete(number);
+        marked.set(number, el);
+        if (marked.size > 40) marked.delete(marked.keys().next().value);   // the oldest is forgotten
+        return number;
+    }
+    window[`${bindingName}Marked`] = (number) => marked.get(number) || null;
 
     // The fields text can be typed into.
     const TYPED = ['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time',
@@ -92,38 +111,93 @@ export function recordPage(bindingName) {
         return parts.join(' > ');
     }
 
-    // How to find a thing: the first way that finds it alone.
-    function targetOf(el) {
+    // What a thing may be one of several of: a row, a card, an item of a list, a part of the page.
+    const BOXES = 'tr, li, article, section, fieldset, form, dialog, details, [role="row"], [role="listitem"], [role="article"], '
+        + '[role="group"], [role="dialog"], [role="region"], [role="tabpanel"], [role="menu"], [role="listbox"], [data-testid]';
+    // A thing that is one of several alike (the Edit button of every row) is found by what it
+    // is in: the row or card around it, told from its like by words of its own.
+    // `inner` finds the thing; `fits(el)` says whether another thing would be found by it too.
+    function insideOf(el, inner, fits) {
+        for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
+            if (!box.matches(BOXES)) continue;
+            if (!only([...box.querySelectorAll('*')].filter(seen).filter(fits))) continue;   // not the only one in it: look further out
+            const testId = box.getAttribute('data-testid');
+            if (testId && only(all(`[data-testid="${CSS.escape(testId)}"]`))) return { ...inner, in: { testid: testId } };
+            const role = box.getAttribute('role');
+            const kind = role && /^[a-z]+$/.test(role) ? `[role="${role}"]` : box.tagName.toLowerCase();
+            const alike = all(kind);
+            // Words in this box that are in none of its like. The thing's own words would not tell them apart.
+            const own = clean(el.textContent).toLowerCase();
+            const said = [...box.querySelectorAll('*')].filter((part) => !part.children.length && seen(part) && !el.contains(part))
+                .map((part) => clean(part.textContent)).filter((words) => words && words.length <= 60 && words.toLowerCase() !== own);
+            const words = said.find((text) => only(alike.filter((one) => clean(one.textContent).toLowerCase().includes(text.toLowerCase()))));
+            if (words) return { ...inner, in: { css: kind, has: words } };
+        }
+        return null;
+    }
+
+    // The ways to find a thing, plainest first. From inside a part of the page that keeps
+    // itself to itself (a shadow root) nothing can be counted from here, so the ways are
+    // given as they are and Playwright, which sees in, is left to say which hold.
+    function waysOf(el) {
+        const apart = el.getRootNode() !== document;
+        const alone = (list) => apart || only(list);
+        const ways = [];
         const testId = el.getAttribute('data-testid');
-        if (testId && only(all(`[data-testid="${CSS.escape(testId)}"]`))) return { by: 'testid', text: testId };
+        if (testId && alone(all(`[data-testid="${CSS.escape(testId)}"]`))) ways.push({ by: 'testid', text: testId });
 
         if (isField(el)) {
             const label = labelOf(el);
-            if (label && only(all('input, textarea, select').filter((f) => labelOf(f) === label))) return { by: 'label', text: label };
+            if (label && alone(all('input, textarea, select').filter((f) => labelOf(f) === label))) ways.push({ by: 'label', text: label });
             const hint = el.getAttribute('placeholder');
-            if (hint && only(all('input, textarea').filter((f) => f.getAttribute('placeholder') === hint))) return { by: 'placeholder', text: hint };
+            if (hint && alone(all('input, textarea').filter((f) => f.getAttribute('placeholder') === hint))) ways.push({ by: 'placeholder', text: hint });
         }
 
         const role = roleOf(el);
         const name = nameOf(el);
-        if (ROLE_SELECTOR[role] && name && name.length <= 80
-            && only(all(ROLE_SELECTOR[role]).filter((twin) => nameOf(twin) === name))) return { by: 'role', role, name };
+        const named = ROLE_SELECTOR[role] && name && name.length <= 80;
+        const sameName = (twin) => twin.matches(ROLE_SELECTOR[role]) && nameOf(twin) === name;
+        if (named && alone(all(ROLE_SELECTOR[role]).filter(sameName))) ways.push({ by: 'role', role, name });
 
         // Its words, if no other thing says exactly the same. A thing whose child says the
         // same words does not count twice: Playwright looks at the innermost one.
         const words = clean(el.textContent);
-        if (words && words.length <= 60 && !el.matches('input, textarea, select')) {
-            const twins = all('body *').filter((twin) => clean(twin.textContent) === words
-                && ![...twin.children].some((child) => clean(child.textContent) === words));
-            if (only(twins) && (twins[0] === el || el.contains(twins[0]))) return { by: 'text', text: words };
+        const worded = words && words.length <= 60 && !el.matches('input, textarea, select');
+        const sameWords = (twin) => clean(twin.textContent) === words && ![...twin.children].some((child) => clean(child.textContent) === words);
+        if (worded) {
+            const twins = all('body *').filter(sameWords);
+            if (apart || (only(twins) && (twins[0] === el || el.contains(twins[0])))) ways.push({ by: 'text', text: words });
         }
 
         const title = el.getAttribute('title');
-        if (title && only(all(`[title="${CSS.escape(title)}"]`))) return { by: 'title', text: title };
+        if (title && alone(all(`[title="${CSS.escape(title)}"]`))) ways.push({ by: 'title', text: title });
         const alt = el.getAttribute('alt');
-        if (alt && only(all(`[alt="${CSS.escape(alt)}"]`))) return { by: 'alt', text: alt };
-        return { by: 'css', text: cssOf(el) };
+        if (alt && alone(all(`[alt="${CSS.escape(alt)}"]`))) ways.push({ by: 'alt', text: alt });
+
+        if (!apart) {
+            // One of several alike: by what it is in, and then by its name or its words there.
+            if (named && !ways.some((way) => way.by === 'role')) {
+                const inside = insideOf(el, { by: 'role', role, name }, sameName);
+                if (inside) ways.push(inside);
+            }
+            if (worded && !ways.some((way) => way.by === 'text' || way.in)) {
+                const inside = insideOf(el, { by: 'text', text: words }, (twin) => sameWords(twin));
+                if (inside) ways.push(inside);
+            }
+            ways.push({ by: 'css', text: cssOf(el) });   // last, and always there: where it is on the page
+        }
+        return ways.length ? ways : [{ by: 'css', text: el.tagName.toLowerCase() }];
     }
+    // A thing as it is told to the app: its target, the other ways to find it, and its number.
+    function found(el) {
+        const ways = waysOf(el);
+        return { target: ways[0], others: ways.slice(1), mark: markOf(el) };
+    }
+    // What was really touched: inside a shadow root too, where an event's own target stops at the door.
+    const hit = (e) => {
+        const first = e.composedPath ? e.composedPath()[0] : e.target;
+        return first instanceof Element ? first : (e.target instanceof Element ? e.target : null);
+    };
 
     // The thing a click is meant for: the button or link around whatever was hit.
     const meant = (el) => el.closest('button, a[href], input, select, textarea, summary, label, [role="button"], '
@@ -131,29 +205,29 @@ export function recordPage(bindingName) {
 
     let lastLabel = null;   // a click on a label is passed on to its field: note it, to count the two as one
     addEventListener('click', (e) => {
-        if (!(e.target instanceof Element)) return;
-        const el = meant(e.target);
+        if (!hit(e)) return;
+        const el = meant(hit(e));
         if (lastLabel && lastLabel.control === el && performance.now() - lastLabel.at < 80) return;
         lastLabel = el.matches('label') && el.control ? { control: el.control, at: performance.now() } : null;
         // Choosing in a list is told by the choice itself, below.
         if (el.matches('select, option')) return;
         if (el.matches('input[type="file"]')) return;
-        tell({ do: 'click', target: targetOf(el) });
+        tell({ do: 'click', ...found(el) });
     }, true);
 
     addEventListener('dblclick', (e) => {
-        if (e.target instanceof Element) tell({ do: 'dblclick', target: targetOf(meant(e.target)) });
+        if (hit(e)) tell({ do: 'dblclick', ...found(meant(hit(e))) });
     }, true);
 
     // Typing: each change tells the whole text so far; the app keeps the last.
     addEventListener('input', (e) => {
-        const el = e.target;
-        if (!(el instanceof Element)) return;
+        const el = hit(e);
+        if (!el) return;
         if (el.matches('select')) {
-            tell({ do: 'select', target: targetOf(el), value: el.value });
+            tell({ do: 'select', ...found(el), value: el.value });
         } else if (isTextBox(el)) {
             const text = el.isContentEditable ? el.innerText : el.value;
-            tell({ do: 'fill', target: targetOf(el), text, env: envOf(el) });
+            tell({ do: 'fill', ...found(el), text, env: envOf(el) });
         }
     }, true);
 
@@ -175,13 +249,15 @@ export function recordPage(bindingName) {
         // Copying and pasting use whatever is on the clipboard on the day: the typing is told instead.
         if ((e.ctrlKey || e.metaKey) && 'cvxaz'.includes(e.key.toLowerCase())) return;
         // Moving about inside a text with the arrows is not part of the story.
-        const el = document.activeElement;
+        // Where the keyboard is: followed inside any shadow roots, where the page only knows the door.
+        let el = document.activeElement;
+        while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
         const typing = el && el !== document.body && (isTextBox(el));
         if (typing && !held && /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) return;
 
         const key = [e.ctrlKey && 'Control', e.metaKey && 'Meta', e.altKey && 'Alt', e.shiftKey && 'Shift',
             e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
         const onThing = el && el !== document.body && el !== document.documentElement;
-        tell({ do: 'press', key, target: onThing ? targetOf(el) : null });
+        tell({ do: 'press', key, ...(onThing ? found(el) : { target: null }) });
     }, true);
 }
