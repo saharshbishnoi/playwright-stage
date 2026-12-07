@@ -152,8 +152,11 @@ export function stepLabel(step) {
 
 // The line of code for a step, as it stands in the exported recording.
 // `keyName(key)` says what a random key is called in the recording (see export.mjs).
+// A thing with other ways to find it is written with them all, for `oneOf` in the helper to choose among.
 export function stepCode(step, { keyName = () => 'key' } = {}) {
-    const on = step.target ? `page.${targetCode(step.target)}` : 'page';
+    const way = (target) => `page.${targetCode(target)}`;
+    const on = !step.target ? 'page'
+        : step.target.also && step.target.also.length ? `oneOf(${[step.target, ...step.target.also].map(way).join(', ')})` : way(step.target);
     if (step.do === 'fill' && step.random) {
         // The text around the key, written so that the key can stand in the middle of it.
         const around = step.text.split('{key}').map((part) => part.replace(/[\\`]/g, '\\$&').replace(/\$\{/g, '\\${').replace(/\n/g, '\\n'));

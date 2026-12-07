@@ -429,6 +429,33 @@ async function failSoftly(page, s, hands) {
     });
 }
 
+// One thing, by whichever of several ways finds it and nothing else. The ways are tried in
+// order, the first given a moment to itself (a page still loading may fit a poorer way
+// before the best one). If none finds one thing in the time allowed, the first is used,
+// and says what is wrong with it in the usual way. What comes back can be pressed, typed
+// into and so on, like the thing itself.
+function anyOf(ways, wait) {
+    const page = ways[0].page();
+    let chosen = null;
+    const choose = async () => {
+        const began = Date.now();
+        while (!chosen) {
+            const waited = Date.now() - began;
+            for (const way of waited < Math.min(1500, wait / 3) ? [ways[0]] : ways) {
+                if (await way.count().catch(() => 0) === 1) {
+                    chosen = way;
+                    break;
+                }
+            }
+            if (!chosen && waited > wait) chosen = ways[0];
+            if (!chosen) await page.waitForTimeout(120);
+        }
+        return chosen;
+    };
+    const hand = (name) => async (...args) => (await choose())[name](...args);
+    return Object.fromEntries(['click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption', 'hover'].map((name) => [name, hand(name)]));
+}
+
 // The features in the order they are put on. The order matters for the hands: each wraps
 // the ones before it, so failing softly is outermost and catches whatever the rest throw.
 const RUN = { pointer, clickEffect, keyBadges, arrowKeys, slowHands, smoothScroll, steady, failSoftly };
@@ -498,7 +525,7 @@ export async function dress(page, options, { before } = {}) {
 }
 
 // Used by the app at the end of each stage of a preview, whatever is switched on.
-export { holdForKey };
+export { holdForKey, anyOf };
 
 // ---------------------------------------------------------------------------------------
 // For export: write demo-helper.ts with the chosen features only.
@@ -524,8 +551,9 @@ const FULL_SCREEN = `
 const written = (value) => JSON.stringify(value).replace(/"/g, "'").replace(/,/g, ', ');
 
 // The text of demo-helper.ts for these options.
-// `credit` is a line for the top saying where the file came from.
-export function helperSource(options, { credit = '' } = {}) {
+// `credit` is a line for the top saying where the file came from. `ways` says the
+// recording has things with more than one way to find them, and so needs `oneOf`.
+export function helperSource(options, { credit = '', ways = false } = {}) {
     const on = (id) => Boolean(options.features[id]);
     const chosen = ORDER.filter(on);
     const usesHands = ['slowHands', 'smoothScroll', 'steady', 'failSoftly'].some(on);
@@ -565,6 +593,14 @@ export function helperSource(options, { credit = '' } = {}) {
         '        await use(page);',
         '    },',
         '});',
+        ...(ways ? [
+            '',
+            '// A thing with more than one way to find it: `oneOf(first, second).click()` uses whichever',
+            '// of them finds one thing and one only, so that a change of wording does not stop the demo.',
+            `export const oneOf = (...ways) => anyOf(ways, ${on('failSoftly') ? 'FEEL.patience' : '8000'});`,
+            '',
+            commented(anyOf),
+        ] : []),
         '',
         commented(speedOf),
         ...(usesHands ? ['', commented(takeHands)] : []),

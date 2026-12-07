@@ -25,6 +25,9 @@ export function envNames({ stages, tail }) {
     return [...new Set([...stages.flatMap((s) => s.steps), ...tail].map((step) => step.env).filter(Boolean))].sort((a, b) => place(a) - place(b));
 }
 
+// Whether anything in a demo has more than one way to be found, and so needs `oneOf`.
+const severalWays = ({ stages, tail }) => [...stages.flatMap((s) => s.steps), ...tail].some((step) => step.target && step.target.also && step.target.also.length > 0);
+
 function recording({ name, url, stages, tail }) {
     const env = envNames({ stages, tail });
     // The random keys the demo types, each made once at the start of a run: key1, key2 and so on.
@@ -33,11 +36,13 @@ function recording({ name, url, stages, tail }) {
         if (step.random && !keys.has(step.random.id)) keys.set(step.random.id, { ...step.random, name: `key${keys.size + 1}` });
     }
     const keyName = (key) => keys.get(key.id).name;
+    const ways = severalWays({ stages, tail });
     const lines = [
         `// ${name}: recorded with Playwright Stage.`,
         '// Each `await page.pause();` ends a stage: the demo waits there until you press Right Arrow.',
         ...(env.length ? [`// ${env.join(' and ')} are not written here: they are read as the demo runs (see README.md).`] : []),
-        "import { test } from './demo-helper';",
+        ...(ways ? ['// `oneOf(…)` is a thing with more than one way to find it: whichever finds it is used.'] : []),
+        `import { test${ways ? ', oneOf' : ''} } from './demo-helper';`,
         '',
         ...(keys.size ? [
             ...commentAbove(randomKey),
@@ -207,7 +212,7 @@ export function demoFiles(model) {
     };
     return {
         'demo.spec.ts': recording(model),
-        'demo-helper.ts': helperSource(model.options, { credit: 'Made by Playwright Stage, with only the features chosen there.' }),
+        'demo-helper.ts': helperSource(model.options, { credit: 'Made by Playwright Stage, with only the features chosen there.', ways: severalWays(model) }),
         'playwright.config.ts': CONFIG,
         'package.json': `${JSON.stringify(pack, null, 4)}\n`,
         '.npmrc': '# Packages may not run their own scripts while installing.\nignore-scripts=true\n',
