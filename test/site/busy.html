@@ -9,6 +9,14 @@
     .card { display: block; border: 1px solid #ccc; border-radius: 8px; padding: 6px 12px; margin: 6px 0; color: inherit; text-decoration: none; }
     .card h3 { margin: 0; }
     nav a, .step { margin-right: 12px; }
+    .menu { position: relative; display: inline-block; margin-right: 16px; }
+    .menu .drop { display: none; position: absolute; left: 0; top: 100%; z-index: 5; padding: 4px; background: #fff; border: 1px solid #ccc; white-space: nowrap; }
+    .menu.styled:hover .drop, .menu.open .drop { display: block; }
+    #fruit { padding: 0; list-style: none; width: 200px; }
+    #fruit li { border: 1px solid #ccc; padding: 2px 8px; margin: 2px 0; background: #fff; }
+    #track { position: relative; width: 240px; height: 20px; background: #ddd; margin: 10px 0; }
+    #knob { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background: #555; }
+    iframe { width: 420px; height: 60px; border: 1px solid #ccc; }
 </style>
 <h1>Orders</h1>
 <p id="said">Nothing yet</p>
@@ -50,6 +58,19 @@
 </p>
 
 <!-- Cards that are each one big link, with far too many words to go by: the heading is what is pressed. -->
+<!-- Menus that open under the mouse: one by a style alone, one by the page's own script. -->
+<p>
+    <span class="menu styled"><button type="button">File</button><span class="drop"><button type="button">Export as CSV</button></span></span>
+    <span class="menu" id="tools"><button type="button">Tools</button><span class="drop"><button type="button">Clear the cache</button></span></span>
+</p>
+
+<!-- Things to drag: a list put in another order the browser's own way, and a knob that follows the mouse. -->
+<ul id="fruit"><li draggable="true">Apples</li><li draggable="true">Pears</li><li draggable="true">Plums</li></ul>
+<div id="track"><div id="knob"></div></div>
+
+<!-- A page within the page. -->
+<iframe name="inner" src="frame.html" title="Notes"></iframe>
+
 <a class="card" href="#kitchen">
     <h3>Kitchen orders</h3>
     <p>Everything the kitchen has asked for this month, with who asked, when it is wanted, what it cost and whether it has come. 14 orders, updated 3 days ago.</p>
@@ -70,6 +91,34 @@
         say(`Signed in as ${e.target.querySelector('input').value}`);
     };
     for (const list of document.querySelectorAll('select')) list.onchange = () => say(`${list.id}: ${list.value}`);
+    for (const choice of document.querySelectorAll('.drop button')) choice.onclick = () => say(`Chose ${choice.textContent}`);
+    const tools = document.getElementById('tools');
+    tools.onmouseenter = () => tools.classList.add('open');
+    tools.onmouseleave = () => tools.classList.remove('open');
+
+    // The list is put in another order by the browser's own dragging.
+    const fruit = document.getElementById('fruit');
+    let carried = null;
+    fruit.ondragstart = (e) => { carried = e.target; e.dataTransfer.setData('text/plain', carried.textContent); };
+    fruit.ondragover = (e) => e.preventDefault();
+    fruit.ondrop = (e) => {
+        e.preventDefault();
+        const onto = e.target.closest('li');
+        if (!carried || !onto || onto === carried) return;
+        fruit.insertBefore(carried, onto);
+        say(`Moved ${carried.textContent} before ${onto.textContent}`);
+    };
+    // The knob follows the mouse along its track.
+    const knob = document.getElementById('knob');
+    knob.onmousedown = (down) => {
+        down.preventDefault();
+        const began = down.clientX - knob.offsetLeft;
+        const move = (e) => { knob.style.left = `${Math.max(0, Math.min(220, e.clientX - began))}px`; };
+        const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); say(`Slid to ${Math.round(knob.offsetLeft / 22) * 10}`); };
+        addEventListener('mousemove', move);
+        addEventListener('mouseup', up);
+    };
+    addEventListener('message', (e) => { if (typeof e.data === 'string') say(`The frame said: ${e.data}`); });
     const rows = document.getElementById('rows');
     rows.onclick = (e) => {
         if (e.target.matches('button')) say(`Editing ${e.target.closest('tr').cells[0].textContent}`);

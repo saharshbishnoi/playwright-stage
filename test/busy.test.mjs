@@ -212,3 +212,81 @@ test('the exported demo chooses among the ways to a thing as the preview does', 
     // With no way that holds, the first says so as Playwright would.
     await assert.rejects(anyOf([page.getByText('No such words'), page.getByText('Nor these')], 300).click({ timeout: 300 }), /Timeout 300ms exceeded/);
 });
+
+test('pointing that opens a menu, dragging, and what is done in a frame are recorded and played', async () => {
+    stage.tail.length = 0;
+    await page.goto(`${site.url}busy.html`);
+    await page.waitForLoadState('networkidle');
+    if (stage.mode !== 'recording') await stage.handle({ type: 'record' });
+    const last = () => stage.tail.at(-1);
+    const told = () => stage.tail.map((step) => step.do);
+
+    // A menu shown by a style only while the mouse is on it: the pointing is a step before the press.
+    await page.getByRole('button', { name: 'File' }).hover();
+    await page.getByRole('button', { name: 'Export as CSV' }).click();
+    await settled();
+    assert.deepEqual(stage.view().tail.map((step) => step.label), ['Point at File', 'Click Export as CSV']);
+    // And one opened by the page's own script.
+    await page.getByRole('button', { name: 'Tools' }).hover();
+    await page.getByRole('button', { name: 'Clear the cache' }).click();
+    await settled();
+    assert.deepEqual(stage.view().tail.slice(2).map((step) => step.label), ['Point at Tools', 'Click Clear the cache']);
+    // Pressing a thing that needed no pointing adds none.
+    await page.locator('#star').click();
+    await settled();
+    assert.deepEqual(told(), ['hover', 'click', 'hover', 'click', 'click']);
+
+    // Dragged the browser's own way, and by a knob that follows the mouse.
+    await page.locator('#fruit li', { hasText: 'Plums' }).dragTo(page.locator('#fruit li', { hasText: 'Apples' }));
+    await settled();
+    assert.equal(await said(), 'Moved Plums before Apples');
+    assert.equal(stage.view().tail.at(-1).label, 'Drag Plums to Apples');
+    await page.locator('#knob').scrollIntoViewIfNeeded();
+    const knob = await page.locator('#knob').boundingBox();
+    await page.mouse.move(knob.x + 10, knob.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(knob.x + 80, knob.y + 10, { steps: 4 });
+    await page.mouse.move(knob.x + 142, knob.y + 10, { steps: 4 });
+    await page.mouse.up();
+    await settled();
+    assert.equal(await said(), 'Slid to 60');
+    assert.equal(last().do, 'drag');
+    assert.deepEqual(told().slice(5), ['drag', 'drag'], 'the press that ends a drag is not a step of its own');
+    // Picking out words with the mouse is not dragging.
+    await page.locator('h1').scrollIntoViewIfNeeded();
+    const heading = await page.locator('h1').boundingBox();
+    await page.mouse.move(heading.x + 2, heading.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(heading.x + 90, heading.y + 10, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    assert.equal(told().filter((did) => did === 'drag').length, 2, 'no drag was told of');
+    await page.mouse.click(5, 5);
+    await page.waitForTimeout(150);
+    stage.tail.length = 7;   // the presses that picked the words out and let them go are not part of this
+
+    // In a frame within the page: found through the frame, by its name.
+    const frame = page.frameLocator('iframe[name="inner"]');
+    await frame.getByLabel('Note').click();
+    await page.keyboard.type('hello');
+    await frame.getByRole('button', { name: 'Send the note' }).click();
+    for (let tries = 0; tries < 40 && told().length < 9; tries++) await page.waitForTimeout(50);
+    await settled();
+    assert.equal(await said(), 'The frame said: Note: hello');
+    assert.deepEqual(told().slice(7), ['fill', 'click']);
+    assert.deepEqual(stage.tail.slice(7).map((step) => step.target.frame), [['iframe[name="inner"]'], ['iframe[name="inner"]']]);
+    assert.match(stepCode(last()), /page\.frameLocator\('iframe\[name="inner"\]'\)\.getByRole\('button', \{ name: 'Send the note', exact: true \}\)/);
+
+    // Played back, it all does what it did.
+    await stage.handle({ type: 'record' });
+    stage.options.settings.patience = 5000;
+    await playThrough();
+    assert.deepEqual(stage.view().tail.map((step) => [step.label, step.state, step.why]).filter((one) => one[1] !== 'ok'), []);
+    assert.deepEqual(await page.evaluate(() => window.heard), [
+        'Chose Export as CSV', 'Chose Clear the cache', 'Starred', 'Moved Plums before Apples', 'Slid to 60', 'The frame said: Note: hello',
+    ]);
+    // And it is kept, opened again and exported as it is.
+    const kept = stage.saved();
+    await stage.load(JSON.stringify(kept));
+    assert.deepEqual(stage.saved().tail, kept.tail);
+});

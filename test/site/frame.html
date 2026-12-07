@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A page within the page</title>
+<style>body { font: 15px/1.4 system-ui, sans-serif; margin: 8px; } button, input { font: inherit; padding: 3px 10px; }</style>
+<!-- What is done in here is told to the page around it, which says so. -->
+<input type="text" aria-label="Note">
+<button id="send">Send the note</button>
+<script>
+    document.getElementById('send').onclick = () => parent.postMessage(`Note: ${document.querySelector('input').value}`, '*');
+</script>
+</html>
