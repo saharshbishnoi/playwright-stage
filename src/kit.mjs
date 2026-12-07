@@ -20,6 +20,7 @@ export const FEATURES = [
     { id: 'smoothScroll', tab: 'pace', name: 'Smooth scrolling', hint: 'Scroll to things off screen instead of jumping', on: true },
     { id: 'fullScreen', tab: 'pace', name: 'Full screen', hint: 'No address bar, no tabs, no banner', on: true },
     { id: 'arrowKeys', tab: 'run', name: 'Arrow key stages', hint: 'Wait at each stage for Right Arrow or Page Down', on: true },
+    { id: 'steady', tab: 'run', name: 'Wait for the app', hint: 'Before each step, wait until the app has stopped loading', on: true },
     { id: 'failSoftly', tab: 'run', name: 'Fail softly', hint: 'A step that cannot find its target is skipped, not fatal', on: true },
 ];
 
@@ -40,6 +41,8 @@ export const SETTINGS = [
         note: 'milliseconds for each typed key' },
     { key: 'scroll', tab: 'pace', name: 'Scroll one screen', unit: 'ms', value: 700, min: 100, max: 5000, step: 50, needs: ['smoothScroll'],
         note: 'milliseconds to scroll the height of one screen' },
+    { key: 'settle', tab: 'run', name: 'Wait at most', unit: 'ms', value: 3000, min: 0, max: 30000, step: 250, needs: ['steady'],
+        note: 'milliseconds, at most, to wait before a step for the app to stop loading' },
     { key: 'patience', tab: 'run', name: 'Look for a thing for', unit: 'ms', value: 5000, min: 500, max: 60000, step: 500, needs: ['failSoftly'],
         note: 'milliseconds to look for a thing before skipping the step' },
     { key: 'keys', value: ['ArrowRight', 'PageDown'], needs: ['arrowKeys', 'failSoftly'],
@@ -372,6 +375,36 @@ async function smoothScroll(page, s, hands) {
     });
 }
 
+// Wait for the app: before the hands touch anything, wait until the app has stopped asking
+// its server for things, so that a step is not done to a page that is still loading. It
+// waits for a quarter of a second of quiet, and never longer than FEEL.settle. A request
+// that has been open for seconds is not waited for: some apps keep one open always.
+async function steady(page, s, hands) {
+    const asked = new Map();   // each thing the app is waiting for -> when it asked
+    let quiet = Date.now();    // when it last stopped waiting for something
+    const counts = (request) => ['document', 'xhr', 'fetch', 'script'].includes(request.resourceType());
+    const over = (request) => {
+        if (asked.delete(request)) quiet = Date.now();
+    };
+    page.on('request', (request) => {
+        if (counts(request)) asked.set(request, Date.now());
+    });
+    page.on('requestfinished', over);
+    page.on('requestfailed', over);
+    hands.wrap(['hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'], async (it, go) => {
+        const until = Date.now() + s.settle;
+        while (Date.now() < until) {
+            const now = Date.now();
+            for (const [request, since] of asked) {
+                if (now - since > 4000) asked.delete(request);
+            }
+            if (!asked.size && now - quiet >= 250) break;
+            await page.waitForTimeout(50);
+        }
+        return go();
+    });
+}
+
 // Fail softly: a step that cannot find its target does not end the demo. After looking
 // for FEEL.patience, the step is skipped and a small note says which; do it by hand, then
 // press Right Arrow and the demo carries on with the next step.
@@ -398,7 +431,7 @@ async function failSoftly(page, s, hands) {
 
 // The features in the order they are put on. The order matters for the hands: each wraps
 // the ones before it, so failing softly is outermost and catches whatever the rest throw.
-const RUN = { pointer, clickEffect, keyBadges, arrowKeys, slowHands, smoothScroll, failSoftly };
+const RUN = { pointer, clickEffect, keyBadges, arrowKeys, slowHands, smoothScroll, steady, failSoftly };
 const ORDER = Object.keys(RUN);
 
 // The page-side wrapper the app uses while previewing: it notes every listener a feature
@@ -432,6 +465,12 @@ export async function dress(page, options, { before } = {}) {
         planted.push(await proto.addInitScript.call(page, { content }));
         await page.evaluate(content).catch(() => {});
     };
+    // What a feature listens for on the page itself is remembered too, to stop listening afterwards.
+    const heard = [];
+    page.on = (event, listener) => {
+        heard.push([event, listener]);
+        return Object.getPrototypeOf(page).on.call(page, event, listener);
+    };
     const hands = takeHands(page);
     if (before) before(hands);
     try {
@@ -440,10 +479,12 @@ export async function dress(page, options, { before } = {}) {
         }
     } finally {
         delete page.addInitScript;
+        delete page.on;
     }
 
     return async function undress() {
         takeHands(page);          // back to Playwright's own hands
+        for (const [event, listener] of heard) page.off(event, listener);
         delete page.pause;        // and its own pause
         page.setDefaultTimeout(30000);
         for (const script of planted) await script.dispose().catch(() => {});
@@ -487,7 +528,7 @@ const written = (value) => JSON.stringify(value).replace(/"/g, "'").replace(/,/g
 export function helperSource(options, { credit = '' } = {}) {
     const on = (id) => Boolean(options.features[id]);
     const chosen = ORDER.filter(on);
-    const usesHands = ['slowHands', 'smoothScroll', 'failSoftly'].some(on);
+    const usesHands = ['slowHands', 'smoothScroll', 'steady', 'failSoftly'].some(on);
     const usesHold = on('arrowKeys') || on('failSoftly');
 
     const has = FEATURES.filter((f) => on(f.id)).map((f) => `//     ${f.name}: ${f.hint.charAt(0).toLowerCase()}${f.hint.slice(1)}`);
