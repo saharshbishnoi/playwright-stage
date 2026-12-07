@@ -29,7 +29,7 @@ import { envName, envPart } from './env.mjs';
 import { envNames, exportDemo, folderName } from './export.mjs';
 import { FEATURES, SETTINGS, defaults, dress, holdForKey } from './kit.mjs';
 import { recordPage } from './record-page.mjs';
-import { randomKey, runStep, sameTarget, stepLabel } from './steps.mjs';
+import { locate, randomKey, runStep, sameTarget, stepLabel, whyMissed } from './steps.mjs';
 
 // The hands a preview watches, to mark a step that could not find its target.
 // (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
@@ -49,15 +49,30 @@ export function wholeAddress(typed) {
     return `${local ? 'http' : 'https'}://${text}`;
 }
 
+// A target as it arrives from outside, checked and built again from nothing. What it is in
+// may only be a plain kind of thing (a tag or a role) with words, or a test id; and the
+// other ways to find it, in `also`, are each checked the same and are few.
+function tidyTarget(raw, withOthers = true) {
+    if (!raw || !WAYS.includes(raw.by)) return null;
+    const target = { by: raw.by, text: short(raw.text, 500) };
+    if (target.by === 'role') Object.assign(target, { role: short(raw.role, 40), name: short(raw.name, 200) });
+    if (raw.in && raw.in.testid) target.in = { testid: short(raw.in.testid, 200) };
+    else if (raw.in && /^(\[role="[a-z]+"\]|[a-z][a-z0-9]*)$/.test(raw.in.css || '') && raw.in.has) target.in = { css: raw.in.css, has: short(raw.in.has, 80) };
+    if (withOthers && Array.isArray(raw.also)) {
+        const also = raw.also.slice(0, 4).map((way) => tidyTarget(way, false)).filter(Boolean);
+        if (also.length) target.also = also;
+    }
+    return target;
+}
+
 // A step as it arrives from outside (the recorder inside a page, or a saved file), checked
 // and built again from nothing: only known kinds, only known parts, nothing over-long.
 function tidyStep(raw) {
     if (!raw || !KINDS.includes(raw.do)) return null;
     const step = { do: raw.do };
     if (raw.target) {
-        if (!WAYS.includes(raw.target.by)) return null;
-        step.target = { by: raw.target.by, text: short(raw.target.text, 500) };
-        if (step.target.by === 'role') Object.assign(step.target, { role: short(raw.target.role, 40), name: short(raw.target.name, 200) });
+        step.target = tidyTarget(raw.target);
+        if (!step.target) return null;
     } else if (POINTED.includes(raw.do)) {
         return null;
     }
@@ -120,6 +135,7 @@ export class Stage {
         this.keys = new Map();     // key id -> { kind, length, id, value }: the random keys typed in this recording, as they stand on the page
         this.lastKey = 0;          // the id of the key inserted last, to insert the same again
         this.redo = null;          // while a step or a stage is being recorded again: see recordAgain
+        this.sure = new Map();     // the number of a thing touched on this page -> its target as Playwright confirmed it
         this.cleared = null;       // the recording as it was before Clear, while that can still be undone
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
@@ -146,6 +162,7 @@ export class Stage {
         this.page.on('framenavigated', (frame) => {
             if (frame !== this.page.mainFrame()) return;
             this.address = frame.url();
+            this.sure.clear();   // another page: the things touched on the last are gone
             this.push();
         });
     }
@@ -154,7 +171,8 @@ export class Stage {
     // What the panels are told.
     // ----------------------------------------------------------------------------------
     view() {
-        const shown = (steps) => steps.map((step) => ({ id: step.id, label: stepLabel(step), state: step.state || '', ...editable(step) }));
+        // `why` says, of a step that missed in the last preview, what went wrong with it.
+        const shown = (steps) => steps.map((step) => ({ id: step.id, label: stepLabel(step), state: step.state || '', why: step.why || '', ...editable(step) }));
         return {
             mode: this.mode,
             name: this.name,
@@ -418,8 +436,13 @@ export class Stage {
     #editStep(id, { find, value }) {
         const found = this.#findStep(id);
         if (!found) return;
-        const { id: same, state, ...raw } = structuredClone(found.step);
-        if (typeof find === 'string' && find.trim() && raw.target) raw.target[raw.target.by === 'role' ? 'name' : 'text'] = find.trim();
+        const { id: same, state, why, seen, mark, ...raw } = structuredClone(found.step);
+        if (typeof find === 'string' && find.trim() && raw.target) {
+            const part = raw.target.by === 'role' ? 'name' : 'text';
+            // With other words it may be another thing: the other ways to find the old one no longer go with it.
+            if (raw.target[part] !== find.trim()) delete raw.target.also;
+            raw.target[part] = find.trim();
+        }
         if (typeof value === 'string') {
             const part = { fill: raw.env ? '' : 'text', select: 'value', press: 'key', goto: 'url', handover: 'note' }[raw.do];
             if (part && (value.trim() || part === 'text')) raw[part] = part === 'text' ? value : value.trim();
@@ -480,11 +503,22 @@ export class Stage {
         const step = tidyStep(event);
         if (!step) return;
         step.id = this.nextId++;
+        if (step.target) {
+            // The target as the recorder told it says whether two steps are on the same thing,
+            // whatever surer target each is later given. If Playwright has already been asked
+            // about this thing (it is typed into key by key), its answer is used at once.
+            step.seen = step.target;
+            step.mark = Number(event.mark) || 0;
+            const sure = this.sure.get(step.mark);
+            if (sure && sameTarget(sure.seen, step.seen)) step.target = sure.target;
+            else this.#refine(step.seen, event.others, step.mark);   // not waited for: the step is recorded now
+        }
         // Where steps go as they are recorded: the steps since the last stage or, while a step
         // or a stage is being recorded again, the steps done in its place so far.
         const into = this.redo ? this.redo.fresh : this.tail;
         const last = into.at(-1);
-        const same = last && sameTarget(last.target, step.target);
+        const onSame = (a, b) => sameTarget(a.seen || a.target, b.seen || b.target);
+        const same = last && onSame(last, step);
 
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
@@ -493,7 +527,7 @@ export class Stage {
             if (same && last.do === 'select') into.pop();
         } else if (step.do === 'dblclick') {
             // A double click arrives after its two clicks: they are the same act.
-            for (let n = 0; n < 2 && into.length && into.at(-1).do === 'click' && sameTarget(into.at(-1).target, step.target); n++) into.pop();
+            for (let n = 0; n < 2 && into.length && into.at(-1).do === 'click' && onSame(into.at(-1), step); n++) into.pop();
         }
         this.#placeRedo();   // what was replaced is out of the recording before logins are counted
         if (step.do === 'fill') {
@@ -511,6 +545,46 @@ export class Stage {
         }
         this.#record(step);
         this.push();
+    }
+
+    // Ask Playwright itself which ways of finding a thing hold: each must find one thing on
+    // the page, and that thing must be the one that was touched. The first that holds becomes
+    // the target, and up to three more are kept with it in case it stops holding. The
+    // recorder judges by its own count from inside the page, which is not always Playwright's
+    // (a button's hidden words, a part of the page that keeps itself to itself).
+    //
+    // It is asked just after the step is recorded. If the page has already moved on, nothing
+    // can be told, and the recorder's own choice stands.
+    async #refine(seen, others, mark) {
+        const { page } = this;
+        if (!mark || typeof page.locator !== 'function') return;
+        const ways = [seen, ...(Array.isArray(others) ? others.slice(0, 8) : [])].map((way) => tidyTarget(way, false)).filter(Boolean);
+        const holds = [];
+        for (const way of ways) {
+            const fits = await Promise.race([
+                locate(page, way).evaluateAll((found, number) => {
+                    const touched = window.__stageSawMarked && window.__stageSawMarked(number);
+                    if (!touched) return null;
+                    return found.length === 1 && (found[0] === touched || found[0].contains(touched) || touched.contains(found[0]));
+                }, mark),
+                new Promise((late) => setTimeout(late, 1500, null)),
+            ]).catch(() => null);
+            if (fits === null) return;
+            if (fits) holds.push(way);
+        }
+        if (!holds.length) return;
+        const target = holds.length > 1 ? { ...holds[0], also: holds.slice(1, 4) } : holds[0];
+        this.sure.set(mark, { seen, target });
+        if (this.sure.size > 200) this.sure.delete(this.sure.keys().next().value);
+        // Any step still in the recording that was told of this thing takes the surer target.
+        let changed = false;
+        for (const step of [...this.stages.flatMap((s) => s.steps), ...this.tail]) {
+            if (step.mark === mark && step.seen && sameTarget(step.seen, seen)) {
+                step.target = target;
+                changed = true;
+            }
+        }
+        if (changed) this.push();
     }
 
     // Add a step to the recording: at the end or, while recording again, in the place of
@@ -663,10 +737,15 @@ export class Stage {
         const { page } = this;
         const keys = this.options.settings.keys;
         const instant = this.options.features.instant;   // as it was when the preview began
+        // How long a thing is looked for: as long as failing softly allows, or Playwright's usual here.
+        const wait = this.options.features.failSoftly && !instant ? this.options.settings.patience : 8000;
         const groups = [...this.stages.map((s) => s.steps), this.tail];
         const from = only ? Math.max(0, this.stages.indexOf(only)) : 0;
         const to = only ? from : groups.length - 1;
-        for (const step of groups.flat()) step.state = '';
+        for (const step of groups.flat()) {
+            step.state = '';
+            step.why = '';
+        }
         this.mode = 'playing';
         this.stopped = false;
         this.say = shots ? 'Taking pictures and filming: the demo plays once through.' : '';
@@ -676,6 +755,7 @@ export class Stage {
 
         let undress = async () => {};
         let missed = false;   // whether a hand failed to find its target during the step being played
+        let why = '';         // and if so, what Playwright said of it
         // This run's random keys: each made when first typed, and the same wherever it is typed again.
         const made = new Map();
         const keyFor = (key) => made.get(key.id) || made.set(key.id, randomKey(key.kind, key.length)).get(key.id);
@@ -684,21 +764,42 @@ export class Stage {
             this.at = { stage: i, step: j, waiting: false };
             this.push();
             missed = false;
+            why = '';
             try {
                 await runStep(page, step, {
                     typed: this.typed.get(step.id) || '',
                     hold: (note) => holdForKey(page, keys, `By hand: ${note} · then press →`),
                     keyFor,
+                    wait,
                 });
                 step.state = missed ? 'missed' : 'ok';
-            } catch {
+                step.why = missed ? why : '';
+            } catch (error) {
                 // Without failing softly, this is where the exported demo would end.
                 step.state = 'missed';
+                step.why = why || whyMissed(error);
                 if (!this.stopped) this.say = `Stopped: could not ${stepLabel(step).charAt(0).toLowerCase()}${stepLabel(step).slice(1)}.`;
                 this.stopped = true;
             }
         };
         try {
+            page.setDefaultTimeout(8000);
+
+            // The features are put on first, as they are in the exported demo, so that they see
+            // the page load. Underneath them all, note when a hand fails to find its target.
+            undress = await dress(page, this.options, {
+                before: (hands) => hands.wrap(HANDS, async (it, go) => {
+                    try {
+                        if (it.missed) throw it.missed;   // looked for already, every way there is (see pick in steps.mjs)
+                        return await go();
+                    } catch (error) {
+                        missed = true;
+                        why = why || whyMissed(error);   // the first thing to go wrong is the reason
+                        throw error;
+                    }
+                }),
+            });
+
             // The whole demo begins as the exported demo begins: nothing remembered, at the
             // first address. A stage played alone begins where the site is.
             if (!only) {
@@ -706,14 +807,6 @@ export class Stage {
                 await page.goto(this.url);
             }
             this.host.focus();
-            page.setDefaultTimeout(8000);
-
-            // Underneath every feature, note when a hand fails to find its target.
-            undress = await dress(page, this.options, {
-                before: (hands) => hands.wrap(HANDS, async (it, go) => {
-                    try { return await go(); } catch (error) { missed = true; throw error; }
-                }),
-            });
 
             for (let i = from; i <= to && !this.stopped; i++) {
                 if (shots) await shots.begin(i);
@@ -798,7 +891,7 @@ export class Stage {
 
     // The demo as it is saved to a file. What was typed to sign in is not in it.
     saved() {
-        const plain = (steps) => steps.map(({ id, state, ...step }) => step);
+        const plain = (steps) => steps.map(({ id, state, why, seen, mark, ...step }) => step);
         return {
             app: 'playwright-stage',
             version: 1,
