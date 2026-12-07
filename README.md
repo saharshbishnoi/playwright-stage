@@ -201,6 +201,7 @@ Each is a switch in the right panel. The numbers start at the values the script 
 | Pace | Smooth scrolling | Scroll to things off screen instead of jumping | 700 ms a screen |
 | Pace | Full screen | No address bar, no tabs, no banner | |
 | Run | Arrow key stages | Wait at each stage for Right Arrow or Page Down | |
+| Run | Wait for the app | Before each step, wait until the app has stopped loading from its server (a quarter of a second of quiet) | at most 3000 ms |
 | Run | Fail softly | A step that cannot find its target is skipped with a small note; do it by hand, press Right Arrow, carry on | looks for 5000 ms |
 
 Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting pace.
@@ -213,8 +214,15 @@ Speed (Pace tab) is the pace when `DEMO_SPEED` is not set; 1 is the presenting p
 - **Videos are MP4** (H.264), which plays almost everywhere; where the app cannot make
   one, they are WebM instead.
 - **Things are found by their words** (the button named "Add", the field labelled "Email"),
-  and by position only when there are no words. If the wording or the data changes, record
-  that part again or change the line in `demo.spec.ts`.
+  and by position only when there are no words. One of several alike, such as the Edit
+  button of every row, is found by the row it is in: "Edit, in the row that says Green tea".
+- **Each way of finding a thing is checked with Playwright** as you record, and the ways
+  that hold are kept with the step. If the first stops finding one thing and one only, the
+  preview uses the next. The exported `demo.spec.ts` has the first way only: if the wording
+  or the data changes there, change that line.
+- **A step that misses says why** under its name, once you open the stage's steps: nothing
+  fit its words, several things did, something was in front of it, it was switched off.
+  That tells a recording that needs redoing from an app that was not ready.
 - **Choosing a file** happens in a window of the computer's own, so it is recorded as a
   handover: the demo waits while you choose, then you press Right Arrow.
 - **Not recorded:** dragging, hovering, and what happens inside a page shown within the
