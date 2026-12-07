@@ -91,7 +91,13 @@ test('record, name a stage with Insert, preview and export, in the real window',
         // Preview: it waits at the stage, then at the end, for Right Arrow.
         await panels.locator('#play').click();
         await panels.locator('.card.now .count', { hasText: 'press' }).waitFor({ timeout: 30000 });
+        // The stage being played is marked, and does not open by itself; opened, its steps show how they went.
+        assert.equal(await panels.locator('.card.now li').count(), 0);
+        await panels.locator('.card.now .thumb').click();
+        await panels.locator('.card.now li').first().waitFor();
         assert.deepEqual(await panels.locator('.card.now li').evaluateAll((items) => items.map((li) => li.className)), ['ok', 'ok']);
+        await panels.locator('.card.now .thumb').click();
+        await panels.locator('.card.now li').first().waitFor({ state: 'detached' });
         await panels.keyboard.press('ArrowRight');
         await panels.getByText('The end').waitFor();
         await panels.keyboard.press('ArrowRight');

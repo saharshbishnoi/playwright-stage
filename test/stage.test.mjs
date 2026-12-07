@@ -159,6 +159,7 @@ test('a step that cannot find its target is marked, and the preview goes on', as
 test('a stage played alone plays just its steps, on the site as it is', async () => {
     await page.goto(site.url);   // somewhere the second stage can be played: the list is empty
     await stage.handle({ type: 'play', id: stage.stages[1].id });
+    assert.equal(stage.at.stage, 1, 'from the first moment, it is this stage that is marked as playing, not the first');
     while (stage.mode === 'playing') await new Promise((soon) => setTimeout(soon, 50));   // nothing is pressed: it ends by itself
     const states = (steps) => steps.map((step) => step.state);
     assert.ok(states(stage.stages[0].steps).every((state) => state === ''), 'the stage before it was not played');
