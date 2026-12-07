@@ -10,6 +10,7 @@ const ICON = {
     record: 'M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z',
     play: 'M3 1.6v8.8l7.2-4.4z',
     playOne: 'M1.2 1.8h9.6v8.4H1.2zM2.4 3v6h7.2V3zM4.7 4.1v3.8L8 6z',
+    clear: 'M6 1.1a4.9 4.9 0 1 0 0 9.8a4.9 4.9 0 0 0 0-9.8zM3.1 3.95l4.95 4.95a3.6 3.6 0 0 1-4.95-4.95zM3.95 3.1a3.6 3.6 0 0 1 4.95 4.95z',
     stop: 'M2.5 2.5h7v7h-7z',
     present: 'M1.5 2.2h9v6.4h-9zM2.7 3.4v4h6.6v-4zM4 9.4h4v1.1H4z',
     add: 'M5.4 2h1.2v3.4H10v1.2H6.6V10H5.4V6.6H2V5.4h3.4z',
@@ -108,6 +109,7 @@ $('play-one').onclick = () => { if (picked) send({ type: 'play', id: picked }); 
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
+$('clear').onclick = () => send({ type: 'clear' });   // everything recorded, at one press; Undo is offered beside what the app says
 // A random key, into the field the keyboard is in on the stage.
 $('key-digits').onclick = () => send({ type: 'key', kind: 'digits', length: Number($('key-length').value) });
 $('key-letters').onclick = () => send({ type: 'key', kind: 'letters', length: Number($('key-length').value) });
@@ -310,6 +312,7 @@ function drawLeft() {
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
+    $('clear').disabled = playing || !(view.stages.length || view.tail.length);
     $('key-digits').disabled = $('key-letters').disabled = view.mode !== 'recording';
     $('key-again').disabled = view.mode !== 'recording' || !view.keyAgain;
 
@@ -616,6 +619,11 @@ function drawRight(changedTab) {
         const show = make('a', '', 'Show folder');
         show.onclick = () => send({ type: 'reveal' });
         say.append(' ', show);
+    }
+    if (view.cleared) {
+        const undo = make('a', '', 'Undo');
+        undo.onclick = () => send({ type: 'unclear' });
+        say.append(' ', undo);
     }
     $('export').disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
     $('version').textContent = view.version ? `v${view.version}` : '';   // which release this is
