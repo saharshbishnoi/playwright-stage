@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Playwright Stage: record a web app demo as stages, and play it while you talk</title>
+    <meta name="description" content="A desktop app that records a demo of your web app as named stages, plays it back with a pointer the audience can follow, and exports it as plain Playwright, pictures, video and GIFs.">
+    <meta property="og:title" content="Playwright Stage">
+    <meta property="og:description" content="Record a web app demo as named stages. Play it while you talk. Export it as plain Playwright.">
+    <meta property="og:image" content="https://saharshbishnoi.github.io/playwright-stage/img/og.jpg">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+    <div class="wrap">
+        <a class="brand" href="#"><img src="img/icon.svg" alt="" width="30" height="30">Playwright Stage</a>
+        <nav>
+            <a href="#how">How it goes</a>
+            <a href="#closeup">Close up</a>
+            <a href="#out">What comes out</a>
+            <a href="#get">Get it</a>
+            <a class="git" href="https://github.com/saharshbishnoi/playwright-stage">GitHub</a>
+        </nav>
+    </div>
+</header>
+
+<main>
+<div class="hero wrap">
+    <p class="eyebrow"><i></i>Free and open source, for Windows and Linux</p>
+    <h1>Record your web app demo once. <em>Play it while you talk.</em></h1>
+    <p class="lede">Playwright Stage records what you do in your web app as named stages, like slides. It plays them back with a pointer the audience can follow, waits at each stage for you, and exports the lot as plain Playwright.</p>
+    <div class="go">
+        <a class="btn main" href="https://github.com/saharshbishnoi/playwright-stage/releases/latest">Download</a>
+        <a class="btn" href="https://github.com/saharshbishnoi/playwright-stage">See the code</a>
+    </div>
+    <p class="small">Nothing to install: unzip and run. No Node.js, no terminal.</p>
+</div>
+
+<figure class="window">
+    <a href="img/hero.webp"><img src="img/hero.webp" width="1864" height="796" alt="The Playwright Stage window. Wikipedia's Globe Theatre article is on the stage in the middle. On the left are three stages with pictures: Find the Globe, Jump to its history (playing, edged in green), and Dim the house lights. On the right are the Look options: Pointer, Click effect and Key badges."></a>
+    <figcaption>Playing a three-stage demo of Wikipedia. The second stage is under way: the glass pointer is gliding to “History”.</figcaption>
+</figure>
+
+<section id="how">
+    <div class="wrap">
+        <h2>Do the demo by hand, once</h2>
+        <p class="intro">Your web app sits at centre stage in a browser of its own. There is no script to write and nothing to add to your app. The pictures on this page are of the app recording and playing a short tour of Wikipedia.</p>
+        <div class="steps">
+            <div class="step glass">
+                <div class="shot fill"><img src="img/recording.webp" width="1010" height="430" loading="lazy" alt="The stage edged in green while recording. The left panel lists what has been done so far under “Not yet a stage”: Click Search Wikipedia, Type “Globe Theatre”."></div>
+                <div class="words">
+                    <h3><span class="n">1</span>Open your app and use it</h3>
+                    <p>Type its address and recording starts: the stage gets a green edge. Clicks, typing, shortcuts, hovers that open menus, drags and frames are noted as you go.</p>
+                </div>
+            </div>
+            <div class="step glass">
+                <div class="shot"><img src="img/naming.png" width="252" height="150" loading="lazy" alt="The box under the stages with “Find the Globe” typed into it, above the Add stage button."></div>
+                <div class="words">
+                    <h3><span class="n">2</span>Press Insert at each talking point</h3>
+                    <p>Give the moment a name. The steps so far become a stage, with a picture of the screen on its card.</p>
+                </div>
+            </div>
+            <div class="step glass">
+                <div class="shot top"><img src="img/stages.png" width="252" height="520" loading="lazy" alt="Three stage cards. The first, Find the Globe, is edged in green and says “press →”."></div>
+                <div class="words">
+                    <h3><span class="n">3</span>Press Play</h3>
+                    <p>The demo runs from the start and waits at each stage for <kbd>→</kbd>, so you talk for as long as you like. Present does the same full screen, with nothing but your app.</p>
+                </div>
+            </div>
+            <div class="step glass">
+                <div class="shot top flat"><img src="img/demo.png" width="276" height="208" loading="lazy" alt="The Demo tab: the demo's name, Open and Save, and Export pictures and video with a video and a GIF of each stage."></div>
+                <div class="words">
+                    <h3><span class="n">4</span>Keep it, or take it with you</h3>
+                    <p>The demo is saved as you work and is there next time. Export it as Playwright files to keep with your code, or as pictures, video and GIFs for a slide.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="closeup">
+    <div class="wrap">
+        <h2>Close up</h2>
+        <p class="intro">Each of these is the app itself, at work on Wikipedia.</p>
+
+        <div class="feature">
+            <div class="tray glass plain stack">
+                <img src="img/pointer.webp" width="800" height="210" loading="lazy" alt="Wikipedia's search box with the glass pointer on it and a thin green ring spreading from the click.">
+                <img src="img/badge.webp" width="800" height="290" loading="lazy" alt="Key caps reading Alt + Shift + F at the foot of the screen, over a drawing of the Globe in Wikipedia's picture viewer, with the glass pointer above them.">
+            </div>
+            <div class="words">
+                <span class="tag">On stage</span>
+                <h3>A pointer the room can follow</h3>
+                <p>A glass arrow glides to wherever the demo is about to act, dips, and a thin ring spreads from the click. Named keys and shortcuts show for a moment as key caps at the foot of the screen.</p>
+                <p>Typing goes key by key, and things off screen are scrolled to, not jumped to.</p>
+            </div>
+        </div>
+
+        <div class="feature">
+            <div class="tray glass">
+                <img src="img/steps.png" width="236" height="268" loading="lazy" alt="The Find the Globe stage opened to show its four steps: Click Search Wikipedia, Type “Globe Theatre”, Press ArrowDown, Press Enter.">
+                <img src="img/editor.png" width="236" height="356" loading="lazy" alt="A step opened for editing: the words it is found by, what it types, and Save, Record again, Remove step and Cancel.">
+            </div>
+            <div class="words">
+                <span class="tag">Stages</span>
+                <h3>Every step is there to see and change</h3>
+                <p>Click a stage's picture to see its steps. Press a step to change the words its target is found by or what it types, or to take it out. Drag steps and stages into another order.</p>
+                <p><b>Record again</b> redoes one step, or a whole stage, where it stands: what you do next on the site takes its place.</p>
+            </div>
+        </div>
+
+        <div class="feature">
+            <div class="tray glass">
+                <img src="img/look.png" width="276" height="352" loading="lazy" alt="The Look tab: switches for Pointer, Click effect and Key badges, with the glide time, ring colour and how long a badge stays.">
+                <img src="img/pace.png" width="276" height="436" loading="lazy" alt="The Pace tab: Speed, Instant, Slow hands, Smooth scrolling and Full screen, each with its numbers.">
+            </div>
+            <div class="words">
+                <span class="tag">Options</span>
+                <h3>Switches, not settings files</h3>
+                <p>Every feature is a switch with its numbers beside it, and what you see in the preview is what the exported demo does.</p>
+                <ul>
+                    <li><b>Look:</b> the pointer, the click ring and its colour, key badges.</li>
+                    <li><b>Pace:</b> speed, slow hands, smooth scrolling, full screen, and Instant for working on a recording.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="feature">
+            <div class="tray glass">
+                <img src="img/run.png" width="276" height="328" loading="lazy" alt="The Run tab: Arrow key stages, Wait for the app, and Fail softly, with how long each waits.">
+            </div>
+            <div class="words">
+                <span class="tag">Reliability</span>
+                <h3>Made for apps that are busy</h3>
+                <ul>
+                    <li>Things are found by their words: the button named “Add”, the field labelled “Email”. One of several alike is found by the row or card it is in.</li>
+                    <li>Each way of finding a thing is checked with Playwright as you record, and the ways that hold are kept as fallbacks.</li>
+                    <li><b>Wait for the app</b> holds each step until the app has stopped loading.</li>
+                    <li><b>Fail softly:</b> a step that cannot find its target is skipped with a note that says why. Do it by hand, press <kbd>→</kbd>, carry on.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="feature">
+            <div class="tray glass stack">
+                <img src="img/tools.png" width="252" height="116" loading="lazy" alt="Under the stages: the Key row with 123, abc, a length and again; the Add stage button; and the buttons Record, Play, Play one stage, Present, Stop and Clear.">
+                <img src="img/sizes.png" width="520" height="38" loading="lazy" alt="The bar over the stage with the sizes 1024×768, 1280×720, 1440×900 and 1920×1080.">
+            </div>
+            <div class="words">
+                <span class="tag">Small things</span>
+                <h3>The parts a real demo needs</h3>
+                <ul>
+                    <li><b>One stage alone:</b> double-click a stage to play just that one, on the site as it is.</li>
+                    <li><b>A random key</b> for demos that make something new each time: an order number, an email address. A new one is typed on every run.</li>
+                    <li><b>Sign-ins stay out of the recording.</b> User names and passwords are read from a file of your own as the demo runs.</li>
+                    <li><b>One press sizes the stage</b> to 1024×768, 1280×720, 1440×900 or 1920×1080.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="out">
+    <div class="wrap">
+        <h2>What comes out</h2>
+        <p class="intro">The app is the demo: Present is all you need to give it. When you want it somewhere else, there are two exports. These are the files the app made from the Wikipedia tour, as it made them.</p>
+
+        <div class="out">
+            <figure><img src="img/stage-1.gif" width="800" height="451" loading="lazy" alt="A GIF of the first stage: Globe Theatre is typed into Wikipedia's search box and the article opens."><figcaption><b>01 Find the Globe.gif</b></figcaption></figure>
+            <figure><img src="img/stage-2.gif" width="800" height="451" loading="lazy" alt="A GIF of the second stage: the pointer presses History in the contents and the page scrolls there."><figcaption><b>02 Jump to its history.gif</b></figcaption></figure>
+            <figure><img src="img/stage-3.gif" width="800" height="451" loading="lazy" alt="A GIF of the third stage: the pointer presses Dark and the page turns dark."><figcaption><b>03 Dim the house lights.gif</b></figcaption></figure>
+        </div>
+        <p class="small">Export pictures and video plays the demo once through with nobody at the keys, and saves a picture of each stage, a video of the whole run, and a video and a GIF of each stage.</p>
+
+<pre class="code" tabindex="0"><span class="c">// My demo: recorded with Playwright Stage.
+// Each `await page.pause();` ends a stage: the demo waits there until you press Right Arrow.
+// `oneOf(…)` is a thing with more than one way to find it: whichever finds it is used.</span>
+<span class="k">import</span> { test, oneOf } <span class="k">from</span> <span class="s">'./demo-helper'</span>;
+
+test(<span class="s">'My demo'</span>, <span class="k">async</span> ({ page }) => {
+    <span class="k">await</span> page.goto(<span class="s">'https://en.wikipedia.org/wiki/Main_Page'</span>);
+
+    <span class="c">// Stage 1: Find the Globe</span>
+    <span class="k">await</span> page.getByLabel(<span class="s">'Search Wikipedia'</span>, { exact: true }).click();
+    <span class="k">await</span> oneOf(page.getByRole(<span class="s">'combobox'</span>, { name: <span class="s">'Search Wikipedia'</span>, exact: true }), page.locator(<span class="s">'#searchform &gt; div &gt; div &gt; div:nth-of-type(1) &gt; input'</span>)).fill(<span class="s">'Globe Theatre'</span>);
+    <span class="k">await</span> oneOf(page.getByRole(<span class="s">'combobox'</span>, { name: <span class="s">'Search Wikipedia'</span>, exact: true }), page.locator(<span class="s">'#searchform &gt; div &gt; div &gt; div:nth-of-type(1) &gt; input'</span>)).press(<span class="s">'ArrowDown'</span>);
+    <span class="k">await</span> oneOf(page.getByRole(<span class="s">'combobox'</span>, { name: <span class="s">'Search Wikipedia'</span>, exact: true }), page.locator(<span class="s">'#searchform &gt; div &gt; div &gt; div:nth-of-type(1) &gt; input'</span>)).press(<span class="s">'Enter'</span>);
+    <span class="k">await</span> page.pause();
+
+    <span class="c">// Stage 2: Jump to its history</span>
+    <span class="k">await</span> oneOf(page.getByRole(<span class="s">'link'</span>, { name: <span class="s">'History'</span>, exact: true }), page.getByText(<span class="s">'2 History'</span>, { exact: true }), page.locator(<span class="s">'a[href="#History"]'</span>), page.locator(<span class="s">'#toc-History &gt; a'</span>)).click();
+    <span class="k">await</span> page.pause();
+
+    <span class="c">// Stage 3: Dim the house lights</span>
+    <span class="k">await</span> oneOf(page.getByRole(<span class="s">'radio'</span>, { name: <span class="s">'Dark'</span>, exact: true }), page.locator(<span class="s">'#skin-client-pref-skin-theme-value-night'</span>)).click();
+    <span class="k">await</span> page.pause();
+
+    <span class="c">// The end: the last screen stays until you press Right Arrow.</span>
+    <span class="k">await</span> page.pause();
+});</pre>
+        <p class="small"><code>demo.spec.ts</code>, as Export demo wrote it. It is ordinary Playwright: run it without this app, keep it with your code, change it by hand.</p>
+
+        <div class="table glass">
+            <table class="files">
+                <tr><td><code>demo.spec.ts</code></td><td>The recording as ordinary Playwright, with a pause at the end of each stage</td></tr>
+                <tr><td><code>demo-helper.ts</code></td><td>The features you switched on, and nothing you switched off</td></tr>
+                <tr><td><code>demo.mp4</code></td><td>A video of the whole run</td></tr>
+                <tr><td><code>pictures/</code></td><td>Each stage as it ends, as a PNG</td></tr>
+                <tr><td><code>clips/</code></td><td>Each stage by itself, as a video and as a GIF</td></tr>
+            </table>
+        </div>
+    </div>
+</section>
+
+<section id="know">
+    <div class="wrap">
+        <h2>Good to know</h2>
+        <div class="know">
+            <div class="glass">
+                <h3>It starts clean</h3>
+                <p>The stage is signed out and remembers nothing each time you press Play, because that is how the exported demo starts. Your projects are kept.</p>
+            </div>
+            <div class="glass">
+                <h3>What is not recorded</h3>
+                <p>Drawing on a canvas, and anything in another window or tab. Choosing a file is handed to you: the demo waits while you choose.</p>
+            </div>
+            <div class="glass">
+                <h3>It helps to name things</h3>
+                <p>A demo is as steady as the app is easy to read. Buttons and fields with labels, or a few <code>data-testid</code> attributes, make every step surer.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="get">
+    <div class="wrap">
+        <h2>Get it</h2>
+        <div class="get glass">
+            <div>
+                <h3>The standalone app</h3>
+                <p>Unzip it and run it. It needs nothing installed.</p>
+                <div class="go">
+                    <a class="btn main" href="https://github.com/saharshbishnoi/playwright-stage/releases/latest/download/Playwright.Stage-Windows-x64.zip">Windows</a>
+                    <a class="btn" href="https://github.com/saharshbishnoi/playwright-stage/releases/latest/download/Playwright.Stage-Linux-x64.zip">Linux</a>
+                    <a class="btn" href="https://github.com/saharshbishnoi/playwright-stage/releases">All releases</a>
+                </div>
+            </div>
+            <div>
+                <p><b>Windows:</b> the app is not signed by a publisher, so the first start shows “Windows protected your PC”. Choose More info, then Run anyway.</p>
+                <p><b>Mac:</b> there is no download yet. It can be built on a Mac from the code: the <a href="https://github.com/saharshbishnoi/playwright-stage#making-the-standalone-app">README</a> says how.</p>
+            </div>
+        </div>
+    </div>
+</section>
+</main>
+
+<footer>
+    <div class="wrap">
+        <p>Playwright Stage is open source under the <a href="https://github.com/saharshbishnoi/playwright-stage/blob/main/LICENSE">Apache License 2.0</a>, the same license as Playwright. It is an independent project built on <a href="https://playwright.dev">Playwright</a> and <a href="https://www.electronjs.org">Electron</a>, and is not affiliated with or endorsed by Microsoft or the Playwright project.</p>
+        <p>The pictures show Wikipedia's article “<a href="https://en.wikipedia.org/wiki/Globe_Theatre">Globe Theatre</a>” and its main page as an example site. Wikipedia's text is available under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Wikipedia is a trademark of the Wikimedia Foundation, which has no connection with this project.</p>
+    </div>
+</footer>
+</body>
+</html>
