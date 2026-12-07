@@ -93,9 +93,22 @@ export function recordPage(bindingName) {
         return clean(el.textContent) || (picture ? clean(picture.alt) : '') || clean(el.getAttribute('title'));
     }
 
+    const plainId = (id) => id && !/\d{3,}|[:.]/.test(id);   // ids with long numbers are made up afresh each visit
+    // A thing by something it says of itself that does not depend on where it stands: its id,
+    // its name, where a link goes, what kind of field it is. Nothing, if none of those finds it alone.
+    function ownCss(el) {
+        const tag = el.tagName.toLowerCase();
+        const tries = plainId(el.id) ? [`#${CSS.escape(el.id)}`] : [];
+        for (const says of ['name', 'href', 'aria-label', 'type', 'for', 'data-test', 'data-cy', 'data-id', 'value']) {
+            const value = el.getAttribute(says);
+            if (says === 'value' && !el.matches('input[type="radio"], input[type="checkbox"], option, button')) continue;
+            if (value && value.length <= 150) tries.push(`${tag}[${says}="${value.replace(/["\\]/g, '\\$&')}"]`);
+        }
+        return tries.find((css) => { try { return document.querySelectorAll(css).length === 1; } catch { return false; } }) || '';
+    }
+
     // The shortest CSS path that finds this thing and nothing else.
     function cssOf(el) {
-        const plainId = (id) => id && !/\d{3,}|[:.]/.test(id);   // ids with long numbers are made up afresh each visit
         const parts = [];
         for (let at = el; at && at.nodeType === 1 && at !== document.documentElement; at = at.parentElement) {
             if (plainId(at.id)) {
@@ -139,7 +152,10 @@ export function recordPage(bindingName) {
     // The ways to find a thing, plainest first. From inside a part of the page that keeps
     // itself to itself (a shadow root) nothing can be counted from here, so the ways are
     // given as they are and Playwright, which sees in, is left to say which hold.
-    function waysOf(el) {
+    // `hit` is what was really pressed, when that is something inside the thing meant: the
+    // heading inside a card that is one big link, the words inside a button. Its own name and
+    // words are ways to the same press, and often plainer ones.
+    function waysOf(el, hit) {
         const apart = el.getRootNode() !== document;
         const alone = (list) => apart || only(list);
         const ways = [];
@@ -151,6 +167,15 @@ export function recordPage(bindingName) {
             if (label && alone(all('input, textarea, select').filter((f) => labelOf(f) === label))) ways.push({ by: 'label', text: label });
             const hint = el.getAttribute('placeholder');
             if (hint && alone(all('input, textarea').filter((f) => f.getAttribute('placeholder') === hint))) ways.push({ by: 'placeholder', text: hint });
+        }
+
+        // A list to choose from that has no label is known by its first choice ("Any kind"),
+        // if no other list on the page offers the same.
+        if (el.matches('select') && !apart && el.options.length) {
+            const first = clean(el.options[0].textContent);
+            if (first && first.length <= 60 && only(all('select').filter((list) => clean(list.textContent).toLowerCase().includes(first.toLowerCase())))) {
+                ways.push({ by: 'css', text: ':scope', in: { css: 'select', has: first } });
+            }
         }
 
         const role = roleOf(el);
@@ -174,7 +199,15 @@ export function recordPage(bindingName) {
         const alt = el.getAttribute('alt');
         if (alt && alone(all(`[alt="${CSS.escape(alt)}"]`))) ways.push({ by: 'alt', text: alt });
 
+        if (hit && hit !== el && el.contains(hit)) {
+            for (const way of waysOf(hit)) {
+                if (['testid', 'role', 'text', 'title', 'alt'].includes(way.by) && !way.in && !ways.some((had) => JSON.stringify(had) === JSON.stringify(way))) ways.push(way);
+            }
+        }
         if (!apart) {
+            // By something it says of itself, wherever it stands.
+            const own = ownCss(el);
+            if (own) ways.push({ by: 'css', text: own });
             // One of several alike: by what it is in, and then by its name or its words there.
             if (named && !ways.some((way) => way.by === 'role')) {
                 const inside = insideOf(el, { by: 'role', role, name }, sameName);
@@ -184,13 +217,14 @@ export function recordPage(bindingName) {
                 const inside = insideOf(el, { by: 'text', text: words }, (twin) => sameWords(twin));
                 if (inside) ways.push(inside);
             }
-            ways.push({ by: 'css', text: cssOf(el) });   // last, and always there: where it is on the page
+            const place = cssOf(el);   // last, and always there: where it stands on the page
+            if (!ways.some((way) => way.by === 'css' && way.text === place)) ways.push({ by: 'css', text: place });
         }
         return ways.length ? ways : [{ by: 'css', text: el.tagName.toLowerCase() }];
     }
     // A thing as it is told to the app: its target, the other ways to find it, and its number.
-    function found(el) {
-        const ways = waysOf(el);
+    function found(el, pressed) {
+        const ways = waysOf(el, pressed);
         return { target: ways[0], others: ways.slice(1), mark: markOf(el) };
     }
     // What was really touched: inside a shadow root too, where an event's own target stops at the door.
@@ -204,19 +238,22 @@ export function recordPage(bindingName) {
         + '[role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"]') || el;
 
     let lastLabel = null;   // a click on a label is passed on to its field: note it, to count the two as one
+    let lastEnter = 0;      // when Enter was last pressed: it presses a form's button for you, which is not a press of yours
     addEventListener('click', (e) => {
         if (!hit(e)) return;
         const el = meant(hit(e));
+        // Enter in a field sends its form by pressing the form's button. The key is told; the press it made is not.
+        if (e.detail === 0 && performance.now() - lastEnter < 400) return;
         if (lastLabel && lastLabel.control === el && performance.now() - lastLabel.at < 80) return;
         lastLabel = el.matches('label') && el.control ? { control: el.control, at: performance.now() } : null;
         // Choosing in a list is told by the choice itself, below.
         if (el.matches('select, option')) return;
         if (el.matches('input[type="file"]')) return;
-        tell({ do: 'click', ...found(el) });
+        tell({ do: 'click', ...found(el, hit(e)) });
     }, true);
 
     addEventListener('dblclick', (e) => {
-        if (hit(e)) tell({ do: 'dblclick', ...found(meant(hit(e))) });
+        if (hit(e)) tell({ do: 'dblclick', ...found(meant(hit(e)), hit(e)) });
     }, true);
 
     // Typing: each change tells the whole text so far; the app keeps the last.
@@ -258,6 +295,7 @@ export function recordPage(bindingName) {
         const key = [e.ctrlKey && 'Control', e.metaKey && 'Meta', e.altKey && 'Alt', e.shiftKey && 'Shift',
             e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
         const onThing = el && el !== document.body && el !== document.documentElement;
+        if (e.key === 'Enter') lastEnter = performance.now();
         tell({ do: 'press', key, ...(onThing ? found(el) : { target: null }) });
     }, true);
 }
