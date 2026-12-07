@@ -79,6 +79,11 @@
     <h3>Garden orders</h3>
     <p>Everything the garden has asked for this month, with who asked, when it is wanted, what it cost and whether it has come. 5 orders, updated 4 days ago.</p>
 </a>
+<!-- A search box the page swaps for another, with suggestions, the first time it is pressed:
+     the one typed into is not there until then. There is a second of the same in the bar. -->
+<p id="look"><input type="search" name="q" placeholder="Search the shop" aria-label="Search the shop"></p>
+<p id="bar"><input type="search" name="q" placeholder="Search the shop" aria-label="Search the shop"></p>
+
 <script>
     // A page with the things that make a recording hard to play back: the same button in
     // every row, a button with words Playwright does not count, a part that keeps itself to
@@ -97,6 +102,18 @@
     tools.onmouseleave = () => tools.classList.remove('open');
 
     // The list is put in another order by the browser's own dragging.
+    const look = document.getElementById('look');
+    look.firstElementChild.onfocus = () => setTimeout(() => {
+        const box = document.createElement('input');
+        box.setAttribute('role', 'combobox');
+        box.setAttribute('aria-label', 'Search the shop');
+        box.type = 'search';
+        box.name = 'q';
+        box.placeholder = 'Search the shop';
+        box.oninput = () => say(`Looking for ${box.value}`);
+        look.replaceChildren(box);
+        box.focus();
+    }, 150);
     const fruit = document.getElementById('fruit');
     let carried = null;
     fruit.ondragstart = (e) => { carried = e.target; e.dataTransfer.setData('text/plain', carried.textContent); };

@@ -290,3 +290,30 @@ test('pointing that opens a menu, dragging, and what is done in a frame are reco
     await stage.load(JSON.stringify(kept));
     assert.deepEqual(stage.saved().tail, kept.tail);
 });
+
+test('a click that swaps a field for another is kept, so the field is there to type into', async () => {
+    stage.tail.length = 0;
+    await page.goto(`${site.url}busy.html`);
+    await page.waitForLoadState('networkidle');
+    if (stage.mode !== 'recording') await stage.handle({ type: 'record' });
+
+    // Pressed, the search box becomes another, with suggestions; the typing goes into that one.
+    await page.locator('#look input').click();
+    await page.getByRole('combobox', { name: 'Search the shop' }).waitFor();
+    await page.keyboard.type('tea');
+    const typed = await settled();
+    assert.deepEqual(stage.tail.map((step) => step.do), ['click', 'fill'], 'the click is not folded into the typing');
+    assert.deepEqual({ by: typed.target.by, role: typed.target.role, name: typed.target.name }, { by: 'role', role: 'combobox', name: 'Search the shop' }, 'the box typed into is the new one');
+
+    // In a field that stays as it is, the click is still folded into the typing.
+    await page.locator('#who input[type="text"]').click();
+    await page.keyboard.type('sam');
+    await settled();
+    assert.deepEqual(stage.tail.map((step) => step.do), ['click', 'fill', 'fill']);
+
+    // Played from a page where nothing has been pressed yet, it all finds its target.
+    await stage.handle({ type: 'record' });
+    await playThrough();
+    assert.deepEqual(stage.tail.map((step) => step.state), ['ok', 'ok', 'ok']);
+    assert.equal(await page.evaluate(() => window.heard.filter((words) => words.startsWith('Looking')).at(-1)), 'Looking for tea');
+});
