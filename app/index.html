@@ -8,8 +8,9 @@
     <link rel="stylesheet" href="app.css">
 </head>
 <body>
-    <!-- Left: the stages, like slides. -->
-    <aside class="panel left" aria-label="Stages">
+    <!-- Left, above: the stages, like slides. -->
+    <div class="side">
+    <aside class="panel stages" aria-label="Stages">
         <div class="bar">
             <b>Stages</b>
             <button class="ib" id="record" data-icon="record" title="Record"></button>
@@ -19,7 +20,10 @@
             <button class="ib" id="stop" data-icon="stop" title="Stop"></button>
         </div>
         <div class="list" id="list"></div>
-        <div class="foot">
+    </aside>
+
+    <!-- Left, below: what is added while recording. Always here, whatever the list above is doing. -->
+    <aside class="panel tools" aria-label="Add to the recording">
             <input class="ask" id="ask" type="text" placeholder="Name this stage" aria-label="Name this stage">
             <!-- A random key, typed into the field the keyboard is in on the stage, and new each time the demo runs. -->
             <div class="keys" id="keys" role="group" aria-label="Random key">
@@ -30,8 +34,8 @@
                 <button class="small" id="key-again" title="Type the same key again, where the demo needs it twice">again</button>
             </div>
             <button class="wide" id="add"><span data-icon="add"></span><span>Add stage</span><kbd>Insert</kbd></button>
-        </div>
     </aside>
+    </div>
 
     <!-- Centre: the stage. The site itself is laid over #screen by the app. -->
     <main class="stage">

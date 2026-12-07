@@ -310,7 +310,6 @@ function drawLeft() {
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
-    $('keys').hidden = !view.url;
     $('key-digits').disabled = $('key-letters').disabled = view.mode !== 'recording';
     $('key-again').disabled = view.mode !== 'recording' || !view.keyAgain;
 
@@ -360,16 +359,24 @@ function drawLeft() {
         const name = make('span', 'name', stage.name);
         name.title = 'Double-click to rename';
         name.ondblclick = () => ask({ rename: stage.id });
-        const count = `${stage.steps.length} step${stage.steps.length === 1 ? '' : 's'}`;
-        meta.append(name, make('span', 'count', now && view.at.waiting ? 'press →' : count));
+        // Beside the name: how many steps or, while it plays, that it is playing (or waiting
+        // for the key); and after a preview, how many of its steps did not find their target.
+        const missed = stage.steps.filter((step) => step.state === 'missed').length;
+        const steps = `${stage.steps.length} step${stage.steps.length === 1 ? '' : 's'}`;
+        const tally = make('span', 'count', now ? (view.at.waiting ? 'press →' : 'playing') : missed ? `${missed} missed` : steps);
+        if (!now && missed) tally.classList.add('bad');
+        meta.append(name, tally);
         card.append(thumb, meta);
 
-        if (!playing) {
+        // What can be done to the stage is always there, so a card is the same height whether
+        // or not a preview is playing; while one plays, none of it can be pressed.
+        {
             const acts = make('div', 'acts');
             const act = (text, title, press) => {
                 const b = make('button', 'act', text);
                 b.title = title;
                 b.onclick = press;
+                b.disabled = playing;
                 acts.appendChild(b);
             };
             act('Rename', 'Give this stage another name', () => ask({ rename: stage.id }));
@@ -381,9 +388,9 @@ function drawLeft() {
         // A stage with something being recorded again in it says so, and shows its steps.
         const again = view.redo && view.redo.stage === stage.id;
         if (again) card.appendChild(againBar());
-        if (now || again || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1, stage.id));
+        // The steps show only when asked for: a card does not open by itself when it plays.
+        if (again || open.has(stage.id)) card.appendChild(stepList(stage.steps, now && !view.at.waiting ? view.at.step : -1, stage.id));
         list.appendChild(card);
-        if (now) card.scrollIntoView({ block: 'nearest' });
     });
 
     // What has been done since the last stage.
@@ -397,13 +404,12 @@ function drawLeft() {
         if (view.redo && view.redo.stage === 0) card.appendChild(againBar());
         card.appendChild(stepList(view.tail.slice(-6), atEnd && !view.at.waiting ? view.at.step - hidden : -1, 0));
         if (!playing) dropHere(card, STEP, (id) => send({ type: 'stepMove', id, to: 0, before: null }));
-        if (!playing) {
-            const acts = make('div', 'acts');
-            const undo = make('button', 'act', 'Undo last step');
-            undo.onclick = () => send({ type: 'undo' });
-            acts.appendChild(undo);
-            card.appendChild(acts);
-        }
+        const acts = make('div', 'acts');
+        const undo = make('button', 'act', 'Undo last step');
+        undo.onclick = () => send({ type: 'undo' });
+        undo.disabled = playing;
+        acts.appendChild(undo);
+        card.appendChild(acts);
         list.appendChild(card);
     } else if (atEnd) {
         // The end of a preview: the last screen is held, as it will be in the demo.
@@ -418,7 +424,11 @@ function drawLeft() {
             ? 'Use the site as you would in the demo. Press Insert whenever the screen is worth talking about.'
             : 'Stages will appear here, like slides.'));
     }
-    if (!playing) list.scrollTop = scrolled;
+    // The list stays where it was scrolled to. Only if the stage being played is out of
+    // sight is it brought in, and then no further than it has to be.
+    list.scrollTop = scrolled;
+    const playingNow = playing && list.querySelector('.card.now');
+    if (playingNow) playingNow.scrollIntoView({ block: 'nearest' });
 }
 // A double-click on a stage's picture plays that stage alone, and picks it, so the button
 // that plays one stage plays it again. (Listened for here, on the list: the picture itself

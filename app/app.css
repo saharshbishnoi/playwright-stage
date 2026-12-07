@@ -41,15 +41,24 @@ svg { width: 12px; height: 12px; fill: currentColor; display: block; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ib.live svg { animation: none; } }
 
-/* Left: stages. */
+/* Left: two panels, one above the other. The stages, which scroll; and under them what is
+   added while recording, which is always in the same place. */
+.side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.stages { flex: 1; }
+.tools { flex: none; display: grid; gap: 6px; padding: 10px; }
 .bar { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 14px; }
 .bar b { font-weight: 400; font-size: 13px; letter-spacing: .01em; flex: 1; }
 /* Lists that outgrow their panel scroll, with a thin bar that stays out of the way. */
 .list, .body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(20, 24, 30, .22) transparent; }
-.list { padding: 2px 10px 10px; }
+/* Room is kept for the scroll bar whether or not there is one, so the cards never change width. */
+.list { padding: 2px 4px 10px 10px; scrollbar-gutter: stable; }
 .card { border-radius: 12px; padding: 6px; margin-bottom: 8px; border: 1px solid transparent; }
 .card:hover { background: rgba(255, 255, 255, .4); }
-.card.now { background: var(--fill); border-color: var(--accent); }
+/* The stage being played: green, and it says so beside its name. */
+.card.now { background: rgba(46, 173, 51, .10); border-color: var(--accent); box-shadow: 0 0 0 2px rgba(46, 173, 51, .2); }
+.card.now .thumb { border-color: var(--accent); }
+.card.now .count { color: var(--accent); font-weight: 400; }
+.count.bad { color: #a3362c; }
 /* Picked with the right mouse button: the stage Play will play alone. */
 .card.picked { background: var(--fill); border-color: rgba(20, 24, 30, .5); }
 .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: rgba(20, 24, 30, .06); border: 1px solid var(--line); }
@@ -165,7 +174,7 @@ input[type="color"] { width: 30px; height: 22px; padding: 0; border: 1px solid v
 
 /* Presenting: the stage is the whole screen, and nothing else is shown. */
 body.presenting { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; background: #000; }
-body.presenting .panel, body.presenting .chrome { display: none; }
+body.presenting .panel, body.presenting .side, body.presenting .chrome { display: none; }
 body.presenting .screen { border-radius: 0; box-shadow: none; }
 .pair { display: flex; gap: 6px; padding: 8px 0 2px; }
 .also { display: flex; align-items: center; gap: 4px; padding: 2px 0 6px; color: var(--soft); font-size: 11px; }
