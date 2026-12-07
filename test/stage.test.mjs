@@ -103,10 +103,12 @@ test('clicks are found the way Playwright finds things', async () => {
     await page.getByRole('button', { name: 'Add' }).click();
     await settle();
     await stage.handle({ type: 'addStage', name: 'Add eggs' });
+    // Each is found the plainest way that Playwright itself says holds, with the other ways that hold kept in reserve.
+    for (let tries = 0; tries < 40 && !stage.stages[1].steps.every((step) => step.target.also); tries++) await page.waitForTimeout(50);
     assert.deepEqual(stage.stages[1].steps.map((s) => s.target), [
-        { by: 'role', text: '', role: 'checkbox', name: 'Urgent' },
-        { by: 'placeholder', text: 'What do we need?' },
-        { by: 'role', text: '', role: 'button', name: 'Add' },
+        { by: 'role', text: '', role: 'checkbox', name: 'Urgent', also: [{ by: 'css', text: '#urgent' }] },
+        { by: 'placeholder', text: 'What do we need?', also: [{ by: 'css', text: '#what' }] },
+        { by: 'role', text: '', role: 'button', name: 'Add', also: [{ by: 'text', text: 'Add' }, { by: 'css', text: '#add' }] },
     ]);
 });
 
@@ -147,13 +149,16 @@ test('the preview plays every step, reads sign-in details live, and leaves the p
     assert.equal(stage.mode, 'idle');
 });
 
-test('a step that cannot find its target is marked, and the preview goes on', async () => {
-    stage.stages[1].steps[2].target.name = 'Nowhere';
+test('a step that cannot find its target is marked and says why, and the preview goes on', async () => {
+    const step = stage.stages[1].steps[2];
+    const sure = step.target;
+    step.target = { by: 'role', text: '', role: 'button', name: 'Nowhere' };   // no button of that name, and no other way to find it
     stage.options.settings.patience = 500;
     await playThrough();
-    assert.equal(stage.stages[1].steps[2].state, 'missed');
+    assert.equal(step.state, 'missed');
+    assert.equal(stage.view().stages[1].steps[2].why, 'nothing on the page fit these words in time');
     assert.equal(stage.tail.at(-1).state, 'ok', 'the steps after it were still played');
-    stage.stages[1].steps[2].target.name = 'Add';
+    step.target = sure;
 });
 
 test('a stage played alone plays just its steps, on the site as it is', async () => {

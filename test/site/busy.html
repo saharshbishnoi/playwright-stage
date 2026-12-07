@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Orders</title>
+<style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+    td, th { padding: 4px 14px 4px 0; text-align: left; }
+    button { font: inherit; padding: 4px 12px; }
+</style>
+<h1>Orders</h1>
+<p id="said">Nothing yet</p>
+<p>
+    <button id="sort">Sort by name</button>
+    <!-- A button whose star is for the eye only: its name, to Playwright, is "Star". -->
+    <button id="star"><span aria-hidden="true">★</span> Star</button>
+    <button id="late">Late</button>
+</p>
+<table>
+    <thead><tr><th>Drink</th><th>Boxes</th><th></th></tr></thead>
+    <tbody id="rows">
+        <tr><td>Black tea</td><td>3</td><td><button>Edit</button></td></tr>
+        <tr><td>Green tea</td><td>5</td><td><button>Edit</button></td></tr>
+        <tr><td>Apple juice</td><td>1</td><td><button>Edit</button></td></tr>
+    </tbody>
+</table>
+<x-panel></x-panel>
+<script>
+    // A page with the things that make a recording hard to play back: the same button in
+    // every row, a button with words Playwright does not count, a part that keeps itself to
+    // itself, and a button that does nothing until the page has heard from its server.
+    const say = (words) => { document.getElementById('said').textContent = words; };
+    const rows = document.getElementById('rows');
+    rows.onclick = (e) => {
+        if (e.target.matches('button')) say(`Editing ${e.target.closest('tr').cells[0].textContent}`);
+    };
+    document.getElementById('sort').onclick = () => {
+        [...rows.rows].sort((a, b) => a.cells[0].textContent.localeCompare(b.cells[0].textContent)).forEach((row) => rows.appendChild(row));
+    };
+    document.getElementById('star').onclick = () => say('Starred');
+    customElements.define('x-panel', class extends HTMLElement {
+        constructor() {
+            super();
+            const root = this.attachShadow({ mode: 'open' });
+            root.innerHTML = '<p><button>Inside</button></p>';
+            root.querySelector('button').onclick = () => say('Inside pressed');
+        }
+    });
+    fetch('slow').then(() => {
+        document.getElementById('late').onclick = () => say('Late pressed');
+    });
+</script>
+</html>

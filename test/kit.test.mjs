@@ -40,6 +40,15 @@ test('a feature switched off leaves nothing of itself behind', () => {
     assert.match(bare, /async function pointer\(/);
 });
 
+test('waiting for the app is written into the helper with its limit, and left out when switched off', () => {
+    const text = helperSource(defaults());
+    assert.match(text, /settle: 3000,\s+\/\/ milliseconds, at most, to wait before a step/);
+    assert.match(text, /\/\/ Wait for the app: before the hands touch anything/);
+    const options = defaults();
+    options.features.steady = false;
+    assert.doesNotMatch(helperSource(options), /steady|settle:/);
+});
+
 test('with Instant switched on, the helper plays at once unless DEMO_SPEED says otherwise', () => {
     const options = defaults();
     options.features.instant = true;
