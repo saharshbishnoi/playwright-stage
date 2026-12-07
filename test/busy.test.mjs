@@ -83,10 +83,12 @@ test('Playwright is asked which ways hold: words it does not count are not relie
     await stage.handle({ type: 'record' });
     await page.locator('#star').click();
     const step = await settled();
-    // To the recorder the button is called "★ Star"; to Playwright, "Star". By that name nothing would be found.
+    // Reading the page from inside, the button is called "★ Star"; to Playwright it is "Star", and by the
+    // first name nothing would be found. Playwright's own name for it is the one kept.
     assert.equal(step.seen.name, '★ Star');
-    assert.notEqual(step.target.by, 'role');
     assert.equal(await page.getByRole('button', { name: '★ Star', exact: true }).count(), 0);
+    assert.deepEqual({ by: step.target.by, role: step.target.role, name: step.target.name }, { by: 'role', role: 'button', name: 'Star' });
+    assert.equal(stage.view().tail.at(-1).label, 'Click Star');
 
     // Inside a part of the page that keeps itself to itself, where only Playwright can see.
     await page.getByRole('button', { name: 'Inside' }).click();
@@ -141,4 +143,55 @@ test('with Wait for the app, a step waits until the app has heard from its serve
     const listening = page.listenerCount('request');
     await playThrough();
     assert.equal(page.listenerCount('request'), listening);
+});
+
+test('things are found by what they say of themselves, not by where they stand', async () => {
+    stage.tail.length = 0;
+    await page.goto(`${site.url}busy.html`);
+    await page.waitForLoadState('networkidle');
+    if (stage.mode !== 'recording') await stage.handle({ type: 'record' });
+
+    // Fields with no label of their own, in a form that Enter sends.
+    await page.locator('#who input[type="text"]').click();
+    await page.keyboard.type('sam');
+    await page.locator('#who input[type="password"]').click();
+    await page.keyboard.type('typed-secret');
+    await page.keyboard.press('Enter');
+    await settled();
+    // Enter sends the form by pressing its button for you: the key is a step, the press it made is not.
+    assert.deepEqual(stage.tail.map((step) => [step.do, step.target.text]), [
+        ['fill', 'input[type="text"]'], ['fill', 'input[type="password"]'], ['press', 'input[type="password"]'],
+    ]);
+
+    // A card that is one big link with far too many words to go by: found by the heading that was pressed.
+    await page.getByRole('heading', { name: 'Kitchen orders' }).click();
+    const card = await settled();
+    assert.deepEqual({ by: card.target.by, role: card.target.role, name: card.target.name }, { by: 'role', role: 'heading', name: 'Kitchen orders' });
+    assert.ok(card.target.also.some((way) => way.text === 'a[href="#kitchen"]'), 'and, in reserve, by where the link goes');
+
+    // A link with a count in it for the eye only: by the name Playwright gives it, which the count is not part of.
+    await page.locator('#check').click();
+    const check = await settled();
+    assert.deepEqual({ by: check.target.by, role: check.target.role, name: check.target.name }, { by: 'role', role: 'link', name: '2 Check' });
+
+    // A list with no label: by its first choice.
+    await page.locator('#kind').selectOption('table');
+    const kind = await settled();
+    assert.deepEqual({ by: kind.target.by, text: kind.target.text, in: kind.target.in }, { by: 'css', text: ':scope', in: { css: 'select', has: 'Any kind' } });
+    assert.equal(stage.view().tail.at(-1).label, 'Choose table in Any kind');
+
+    // One of two links of the same name: by where it goes.
+    await page.getByRole('link', { name: 'Reports' }).nth(1).click();
+    const reports = await settled();
+    assert.equal(reports.target.text, 'a[href="#reports-mine"]');
+
+    // None of it is by position, and played back it all does what it did.
+    const byPlace = stage.tail.filter((step) => step.target.by === 'css' && /nth-of-type|>/.test(step.target.text));
+    assert.deepEqual(byPlace.map((step) => step.target.text), []);
+    await stage.handle({ type: 'record' });
+    stage.options.settings.patience = 5000;
+    await playThrough();
+    assert.deepEqual(stage.tail.map((step) => step.state), Array(stage.tail.length).fill('ok'));
+    assert.deepEqual(await page.evaluate(() => window.heard), ['Signed in as sam', 'Went to #kitchen', 'Went to #check', 'kind: table', 'Went to #reports-mine']);
+    assert.doesNotMatch(JSON.stringify(stage.saved()), /typed-secret/);
 });

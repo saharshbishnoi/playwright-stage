@@ -6,6 +6,9 @@
     body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
     td, th { padding: 4px 14px 4px 0; text-align: left; }
     button { font: inherit; padding: 4px 12px; }
+    .card { display: block; border: 1px solid #ccc; border-radius: 8px; padding: 6px 12px; margin: 6px 0; color: inherit; text-decoration: none; }
+    .card h3 { margin: 0; }
+    nav a, .step { margin-right: 12px; }
 </style>
 <h1>Orders</h1>
 <p id="said">Nothing yet</p>
@@ -24,11 +27,49 @@
     </tbody>
 </table>
 <x-panel></x-panel>
+
+<!-- Two links of one name: told apart by where they go. -->
+<nav>
+    <a href="#reports-all">Reports</a>
+    <a href="#reports-mine">Reports</a>
+    <!-- A link with a count in it for the eye only: its name, to Playwright, is "2 Check". -->
+    <a class="step" id="check" href="#check"><span>2</span> <span>Check</span><span aria-hidden="true">8 checked</span></a>
+</nav>
+
+<!-- Fields with words beside them but no label of their own, in a form that Enter sends. -->
+<form id="who">
+    <div><span>User name</span> <input type="text"></div>
+    <div><span>Password</span> <input type="password"></div>
+    <button>Sign in</button>
+</form>
+
+<!-- Lists to choose from with no label: each is known by its first choice. -->
+<p>
+    <select id="kind"><option value="">Any kind</option><option value="table">Table</option><option value="file">File</option></select>
+    <select id="origin"><option value="">Any origin</option><option value="real">Real</option></select>
+</p>
+
+<!-- Cards that are each one big link, with far too many words to go by: the heading is what is pressed. -->
+<a class="card" href="#kitchen">
+    <h3>Kitchen orders</h3>
+    <p>Everything the kitchen has asked for this month, with who asked, when it is wanted, what it cost and whether it has come. 14 orders, updated 3 days ago.</p>
+</a>
+<a class="card" href="#garden">
+    <h3>Garden orders</h3>
+    <p>Everything the garden has asked for this month, with who asked, when it is wanted, what it cost and whether it has come. 5 orders, updated 4 days ago.</p>
+</a>
 <script>
     // A page with the things that make a recording hard to play back: the same button in
     // every row, a button with words Playwright does not count, a part that keeps itself to
     // itself, and a button that does nothing until the page has heard from its server.
-    const say = (words) => { document.getElementById('said').textContent = words; };
+    window.heard = [];   // everything said, in order, for a test to read
+    const say = (words) => { document.getElementById('said').textContent = words; window.heard.push(words); };
+    for (const link of document.querySelectorAll('nav a, a.card')) link.onclick = () => say(`Went to ${link.getAttribute('href')}`);
+    document.getElementById('who').onsubmit = (e) => {
+        e.preventDefault();
+        say(`Signed in as ${e.target.querySelector('input').value}`);
+    };
+    for (const list of document.querySelectorAll('select')) list.onchange = () => say(`${list.id}: ${list.value}`);
     const rows = document.getElementById('rows');
     rows.onclick = (e) => {
         if (e.target.matches('button')) say(`Editing ${e.target.closest('tr').cells[0].textContent}`);

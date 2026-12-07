@@ -107,7 +107,7 @@ test('clicks are found the way Playwright finds things', async () => {
     for (let tries = 0; tries < 40 && !stage.stages[1].steps.every((step) => step.target.also); tries++) await page.waitForTimeout(50);
     assert.deepEqual(stage.stages[1].steps.map((s) => s.target), [
         { by: 'role', text: '', role: 'checkbox', name: 'Urgent', also: [{ by: 'css', text: '#urgent' }] },
-        { by: 'placeholder', text: 'What do we need?', also: [{ by: 'css', text: '#what' }] },
+        { by: 'placeholder', text: 'What do we need?', also: [{ by: 'role', text: '', role: 'textbox', name: 'What do we need?' }, { by: 'css', text: '#what' }] },
         { by: 'role', text: '', role: 'button', name: 'Add', also: [{ by: 'text', text: 'Add' }, { by: 'css', text: '#add' }] },
     ]);
 });
