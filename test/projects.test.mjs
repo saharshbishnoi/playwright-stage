@@ -12,7 +12,7 @@ let folder;
 before(async () => { folder = await mkdtemp(path.join(os.tmpdir(), 'stage-projects-')); });
 after(() => rm(folder, { recursive: true, force: true }));
 
-const standIn = (projects) => stand({ projects, out: path.join(folder, 'exports') });
+const standIn = (projects, confirm) => stand({ projects, out: path.join(folder, 'exports'), confirm });
 const click = (text) => ({ do: 'click', target: { by: 'text', text } });
 
 test('the folder of projects keeps, lists, reads and removes', async () => {
@@ -71,6 +71,33 @@ test('what is recorded is kept as a project, and taken up again at the next star
     assert.deepEqual(second.page.went, ['http://shop.test/'], 'the stage shows where the demo starts');
     second.stage.close();
     assert.equal(second.stage.view().projects.length, 1, 'taking a project up again does not make another');
+});
+
+test('a project is taken out only once the question has been answered yes', async () => {
+    const where = path.join(folder, 'asked');
+    const asked = [];
+    let answer = false;
+    const { stage, did } = await standIn(new Projects(where), async (ask) => { asked.push(ask); return answer; });
+    await stage.handle({ type: 'open', url: 'http://one.test/' });
+    did(click('One'));
+    await stage.handle({ type: 'name', name: 'One' });
+    stage.keep();
+    const one = stage.project;
+
+    await stage.handle({ type: 'removeProject', id: one });
+    assert.deepEqual(asked, [{ question: 'Remove the project “One”?', detail: 'Everything recorded in it is taken out for good. This cannot be undone.', yes: 'Remove' }]);
+    assert.deepEqual([stage.project, stage.url, stage.tail.length], [one, 'http://one.test/', 1], 'no: it is still on the stage');
+    assert.deepEqual(await readdir(where), [`${one}.stage.json`]);
+
+    await stage.handle({ type: 'removeProject', id: 'none-such' });   // nothing to take out: nothing is asked
+    assert.equal(asked.length, 1);
+
+    answer = true;
+    await stage.handle({ type: 'removeProject', id: one });
+    assert.equal(asked.length, 2);
+    assert.deepEqual([stage.project, stage.url], ['', '']);
+    stage.close();
+    assert.deepEqual(await readdir(where), []);
 });
 
 test('a new project, going between projects, and removing one', async () => {

@@ -169,6 +169,56 @@ test('record, name a stage with Insert, preview and export, in the real window',
         await panels.keyboard.press('Escape');
         await panels.locator('body:not(.presenting)').waitFor({ timeout: 15000 });
 
+        // Taking out a lot at once is asked about first, in a window of the computer's own.
+        // Here the test answers in the person's place, and notes what was asked.
+        const answer = (yes) => app.evaluate(({ dialog }, say) => {
+            dialog.showMessageBox = async (win, options) => {
+                globalThis.asked = options;
+                return { response: options.buttons.findIndex((button) => (button !== 'Cancel') === say) };
+            };
+        }, yes);
+        const asked = async (question) => {
+            for (let tries = 0; tries < 50; tries++) {
+                const { message, buttons, defaultId, cancelId } = await app.evaluate(() => globalThis.asked || {});
+                if (message && question.test(message)) {
+                    assert.deepEqual([buttons[defaultId], buttons[cancelId]], ['Cancel', 'Cancel'], 'Enter and Esc both say no');
+                    return app.evaluate(() => { globalThis.asked = null; });
+                }
+                await new Promise((again) => setTimeout(again, 100));
+            }
+            throw new Error(`was not asked ${question}`);
+        };
+        // No: the stage, the recording and the project all stay.
+        await answer(false);
+        await panels.locator('.card .act', { hasText: 'Remove' }).click();
+        await asked(/^Remove the stage “Add milk”\?$/);
+        await panels.locator('.act', { hasText: 'Start over' }).click();
+        await asked(/^Start “My demo” over\?$/);
+        await panels.locator('.project .act', { hasText: 'Remove' }).click();
+        await asked(/^Remove the project “My demo”\?$/);
+        await panels.locator('.project.now .name', { hasText: 'My demo' }).waitFor();
+        await panels.locator('.card .name', { hasText: 'Add milk' }).waitFor();
+
+        // Clear is for the steps that are not yet a stage: with none, there is nothing for it to do.
+        assert.equal(await panels.locator('#clear').isDisabled(), true);
+        await panels.locator('#record').click();
+        await panels.locator('#record.live').waitFor();
+        await onStage.getByPlaceholder('What do we need?').click();
+        await onStage.keyboard.type('tea');
+        await panels.locator('.card.tail li', { hasText: 'Type “tea”' }).waitFor();
+        await panels.locator('#clear').click();
+        await asked(/^Clear the \d+ steps? that (is|are) not yet a stage\?$/);
+        assert.equal(await panels.locator('.card.tail').count(), 1, 'no: they stay');
+        // Yes: they go and the stage stays; Undo brings them back.
+        await answer(true);
+        await panels.locator('#clear').click();
+        await panels.locator('.card.tail').waitFor({ state: 'detached' });
+        await asked(/^Clear the /);
+        assert.deepEqual(await panels.locator('.card .name').allInnerTexts(), ['Add milk']);
+        assert.match(await panels.locator('#say').innerText(), /^Cleared \d+ steps? that (was|were) not yet a stage\. Undo$/);
+        await panels.locator('#say a', { hasText: 'Undo' }).click();
+        await panels.locator('.card.tail li', { hasText: 'Type “tea”' }).waitFor();
+
         // Close the app and start it again with no address: the project is there as it was left.
         await app.close();
         app = await launch(always);

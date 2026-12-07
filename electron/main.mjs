@@ -315,6 +315,18 @@ async function start() {
             snap: async (file) => writeFileSync(file, (await picture()).toPNG()),
             film,
             fullScreen: (on) => { if (alive()) win.setFullScreen(on); },
+            // Before a lot is taken out at once, the person at the keyboard is asked, in a
+            // window of the computer's own that nothing else can be pressed past. Enter and
+            // Esc both say no.
+            async confirm({ question, detail, yes }) {
+                if (!alive()) return false;
+                const buttons = process.platform === 'win32' ? [yes, 'Cancel'] : ['Cancel', yes];   // in the order each desktop puts them
+                const { response } = await dialog.showMessageBox(win, {
+                    type: 'warning', title: 'Playwright Stage', message: question, detail,
+                    buttons, defaultId: buttons.indexOf('Cancel'), cancelId: buttons.indexOf('Cancel'), noLink: true,
+                });
+                return buttons[response] === yes;
+            },
             // Saving and opening go through the computer's own file windows, so it is the
             // person at the keyboard, never a page, who says which file.
             async save(text, name) {

@@ -9,8 +9,8 @@ const names = (stage) => stage.stages.map((s) => s.name);
 const labels = (steps) => steps.map((step) => step.label);
 
 // Three stages of a click each, and two clicks since.
-async function recorded() {
-    const made = await standIn();
+async function recorded(host) {
+    const made = await standIn(host);
     await made.stage.handle({ type: 'open', url: 'http://shop.test/' });
     for (const name of ['One', 'Two', 'Three']) {
         made.did(click(name));
@@ -149,5 +149,67 @@ test('Start over takes out everything recorded, and can be undone until somethin
     assert.equal(stage.view().cleared, false);
     await stage.handle({ type: 'unclear' });
     assert.deepEqual(names(stage), ['New']);
+    stage.close();
+});
+
+test('taking out a lot at once is asked about first, and nothing is touched unless the answer is yes', async () => {
+    const asked = [];
+    let answer = false;
+    const { stage, did } = await recorded({ confirm: async (ask) => { asked.push(ask); return answer; } });
+    const [one] = stage.stages;
+    did(click('One more'));
+    await stage.handle({ type: 'stepMove', id: stage.tail.at(-1).id, to: one.id, before: null });
+    const before = stage.saved();
+
+    // No: everything is as it was, and a stage being recorded again is still being recorded again.
+    await stage.handle({ type: 'stageRecord', id: one.id });
+    for (const type of ['clear', 'startOver']) await stage.handle({ type });
+    await stage.handle({ type: 'remove', id: one.id });
+    assert.equal(stage.view().redo.stage, one.id);
+    await stage.handle({ type: 'redoCancel' });
+    assert.deepEqual(stage.saved(), before);
+    assert.equal(stage.view().cleared, false);
+    assert.deepEqual(asked, [
+        { question: 'Clear the 2 steps that are not yet a stage?', detail: 'The stages stay as they are. Undo brings them back, until you record something new.', yes: 'Clear' },
+        { question: 'Start “My demo” over?', detail: 'Everything recorded is taken out: 3 stages and 6 steps in all. Undo brings them back, until you record something new.', yes: 'Start over' },
+        { question: 'Remove the stage “One”?', detail: 'Its 2 steps go with it. This cannot be undone.', yes: 'Remove' },
+    ]);
+
+    // What is small, or can be put back, is not asked about; nor is what has nothing to take out.
+    asked.length = 0;
+    await stage.handle({ type: 'stepRemove', id: stage.tail[0].id });
+    await stage.handle({ type: 'undo' });
+    await stage.handle({ type: 'clear' });
+    await stage.handle({ type: 'remove', id: 12345 });
+    await stage.handle({ type: 'join', id: stage.stages[2].id });
+    assert.deepEqual(asked, []);
+    assert.deepEqual([names(stage), labels(stage.view().tail)], [['One', 'Two'], ['Click Three']]);
+
+    // While one question waits, another thing is not taken out behind it.
+    let say = null;
+    stage.host.confirm = (ask) => new Promise((said) => { asked.push(ask); say = said; });
+    const waiting = stage.handle({ type: 'remove', id: one.id });
+    await stage.handle({ type: 'startOver' });
+    assert.deepEqual(asked.map((ask) => ask.yes), ['Remove']);
+    assert.deepEqual(names(stage), ['One', 'Two']);
+
+    // Yes: it is done.
+    say(true);
+    await waiting;
+    assert.deepEqual(names(stage), ['Two']);
+    answer = true;
+    stage.host.confirm = async (ask) => { asked.push(ask); return answer; };
+    await stage.handle({ type: 'clear' });
+    assert.equal(asked.at(-1).question, 'Clear the 1 step that is not yet a stage?');
+    assert.equal(asked.at(-1).detail, 'The stages stay as they are. Undo brings it back, until you record something new.');
+    assert.deepEqual([names(stage), stage.tail], [['Two'], []]);
+    await stage.handle({ type: 'startOver' });
+    assert.deepEqual(names(stage), []);
+
+    // A host that cannot ask, because its window is going, is a no.
+    await stage.handle({ type: 'unclear' });
+    stage.host.confirm = async () => { throw new Error('the window has gone'); };
+    await stage.handle({ type: 'remove', id: stage.stages[0].id });
+    assert.deepEqual(names(stage), ['Two']);
     stage.close();
 });

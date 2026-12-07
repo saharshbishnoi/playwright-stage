@@ -10,6 +10,8 @@
 //     host.focus()         give the stage the keyboard
 //     host.reveal(folder)  open a folder in the computer's file manager
 //     host.env()           read sign-in details from the .env file again; says which file (see env.mjs)
+//     host.confirm({ question, detail, yes })   ask before a lot is taken out at once; true to go on.
+//                          `yes` is the word for the button that does it. Without it, nothing is asked
 //     host.snap(file)      write a picture of the stage, as it is now, to a file
 //     host.film({ video, clips, gifs })   film the stage, until told to stop. `video` is the file of
 //                          the whole demo, without its ending. It gives back { clip(base), stop() }:
@@ -155,6 +157,7 @@ export class Stage {
         this.sure = new Map();     // the number of a thing touched on this page -> its target as Playwright confirmed it
         this.frames = new WeakMap();   // a frame within the page -> how to find it from the page
         this.cleared = null;       // what Clear or Start over took out, while that can still be undone
+        this.asking = false;       // while a question about taking something out waits for its answer
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
         this.readEnv();
@@ -239,6 +242,8 @@ export class Stage {
     // What the panels ask for.
     // ----------------------------------------------------------------------------------
     async handle(message) {
+        // Taking out a lot at once is asked about first: nothing is touched unless the answer is yes.
+        if (!(await this.#sure(message))) return;
         const playing = this.mode === 'playing';
         const stage = this.stages.find((s) => s.id === message.id);
         // Anything that changes the recording by hand, or plays it, ends a recording-again
@@ -429,6 +434,64 @@ export class Stage {
     // A Clear, or a Start over, can be undone for as long as nothing has been recorded since.
     #canUnclear() {
         return Boolean(this.cleared) && !this.tail.length && !(this.cleared.stages && this.stages.length);
+    }
+
+    // What is asked before a message that takes out a lot at once is acted on, or nothing if
+    // it is not such a message, or there is nothing for it to take out. Small things (one
+    // step) and things that can be put back as they were (Join, Record again) are not asked about.
+    #question(message) {
+        if (this.mode === 'playing') return null;
+        const stage = this.stages.find((s) => s.id === message.id);
+        const steps = this.stages.reduce((sum, s) => sum + s.steps.length, 0) + this.tail.length;
+        const back = (n) => `Undo brings ${n === 1 ? 'it' : 'them'} back, until you record something new.`;
+        switch (message.type) {
+            case 'clear':
+                return this.tail.length ? {
+                    question: `Clear the ${many(this.tail.length, 'step')} that ${this.tail.length === 1 ? 'is' : 'are'} not yet a stage?`,
+                    detail: `The stages stay as they are. ${back(this.tail.length)}`,
+                    yes: 'Clear',
+                } : null;
+            case 'startOver':
+                return this.stages.length || this.tail.length ? {
+                    question: `Start “${this.name}” over?`,
+                    detail: `Everything recorded is taken out: ${many(this.stages.length, 'stage')} and ${many(steps, 'step')} in all. ${back(2)}`,
+                    yes: 'Start over',
+                } : null;
+            case 'remove':
+                return stage ? {
+                    question: `Remove the stage “${stage.name}”?`,
+                    detail: `${stage.steps.length ? `Its ${many(stage.steps.length, 'step')} ${stage.steps.length === 1 ? 'goes' : 'go'} with it. ` : ''}This cannot be undone.`,
+                    yes: 'Remove',
+                } : null;
+            case 'removeProject': {
+                const project = this.projects?.list().find((one) => one.id === message.id);
+                return project ? {
+                    question: `Remove the project “${project.name}”?`,
+                    detail: 'Everything recorded in it is taken out for good. This cannot be undone.',
+                    yes: 'Remove',
+                } : null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    // Whether to go on with a message. One that takes out a lot is put to the person at the
+    // keyboard first, by whatever shows this stage (the app: in a window of the computer's
+    // own); where there is nobody to ask, it goes on. One question is asked at a time, and
+    // while it waits nothing else is taken out.
+    async #sure(message) {
+        const ask = this.host.confirm && this.#question(message);
+        if (!ask) return true;
+        if (this.asking) return false;
+        this.asking = true;
+        try {
+            return Boolean(await this.host.confirm(ask));
+        } catch {
+            return false;
+        } finally {
+            this.asking = false;
+        }
     }
 
     // Where a step is: the list it is in (a stage's steps, or the steps since the last

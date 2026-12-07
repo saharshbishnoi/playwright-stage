@@ -38,7 +38,6 @@ let picked = null;       // the stage picked (with the right mouse button, or by
 let pressed = null;      // a press on a stage's picture, held a moment in case it is the first of two
 let wantClips = true;    // with pictures and video: a video of each stage by itself
 let wantGifs = true;     // and a GIF of each
-let removing = '';       // the project whose Remove has been pressed once, and waits to be pressed again
 
 const make = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -109,7 +108,8 @@ $('play-one').onclick = () => { if (picked) send({ type: 'play', id: picked }); 
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
-// The steps that are not yet a stage; the stages stay. Undo is offered beside what the app says.
+// The steps that are not yet a stage; the stages stay. Like everything that takes out a
+// lot at once, the app asks before it is done.
 $('clear').onclick = () => send({ type: 'clear' });
 // A random key, into the field the keyboard is in on the stage.
 $('key-digits').onclick = () => send({ type: 'key', kind: 'digits', length: Number($('key-length').value) });
@@ -456,7 +456,7 @@ dropHere($('list'), STAGE, (id) => send({ type: 'move', id, before: null }));
 // The right panel: options in tabs, and export.
 // --------------------------------------------------------------------------------------
 for (const button of document.querySelectorAll('.tab')) {
-    button.onclick = () => { tab = button.dataset.tab; removing = ''; drawRight(true); };
+    button.onclick = () => { tab = button.dataset.tab; drawRight(true); };
 }
 $('export').onclick = () => send({ type: 'export' });
 
@@ -503,7 +503,7 @@ function featureRows(body, feature) {
 }
 
 // The projects the app keeps: the one on the stage is marked, a press on another takes it
-// up, and Remove asks once more before it takes a project out for good.
+// up, and Remove takes a project out for good, once the app has asked.
 function projectRows(body) {
     const head = make('div', 'head');
     const fresh = make('button', 'act', 'New project');
@@ -528,15 +528,10 @@ function projectRows(body) {
         pick.title = onStage ? 'This project is on the stage' : 'Open this project';
         pick.disabled = view.mode === 'playing';
         pick.onclick = () => send({ type: 'project', id: project.id });
-        const remove = make('button', 'act', removing === project.id ? 'For good?' : 'Remove');
+        const remove = make('button', 'act', 'Remove');
         remove.title = 'Take this project out for good';
         remove.disabled = view.mode === 'playing';
-        remove.onclick = () => {
-            if (removing === project.id) send({ type: 'removeProject', id: project.id });
-            removing = removing === project.id ? '' : project.id;
-            drawRight(true);
-        };
-        row.onmouseleave = () => { if (removing === project.id) { removing = ''; drawRight(true); } };
+        remove.onclick = () => send({ type: 'removeProject', id: project.id });
         row.append(pick, remove);
         body.appendChild(row);
     }
