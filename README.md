@@ -95,10 +95,15 @@ the order. With a stage's steps showing, press a step to change the words its ta
 found by and what it types (or chooses, presses, opens), or to take the step out; drag a
 step to another place, in its own stage or another.
 
-**Clear** (the last of the buttons under Add stage) takes out everything recorded at one
-press, as in Playwright's own recorder, and leaves the site where it is. **Undo** appears
-beside the message at the foot of the right panel, and brings it all back until you record
-something new.
+**Clear** (the last of the buttons under Add stage) takes out the steps that are not yet a
+stage: what you have done since the last Insert. The stages stay as they are, and so does
+the site. **Start over**, in the Demo tab, takes out everything recorded, stages and all.
+After either, **Undo** appears beside the message at the foot of the right panel, and
+brings back what was taken out until you record something new.
+
+**Asked first.** Whatever takes out a lot at once asks before it does: Clear, Start over,
+Remove on a stage, and Remove on a project. Enter and Esc both say no. Taking out one step
+is not asked about.
 
 **Record a step or a stage again.** Put the site where the step happens (by hand, or by
 playing the stages before it one at a time), press the step and choose **Record again**:
@@ -129,7 +134,7 @@ Demo tab lists them, the one used last first:
 
 - **Press a project** to take it up in place of the one on the stage.
 - **New project** keeps the one on the stage and gives you an empty stage.
-- **Remove**, pressed twice, takes a project out for good.
+- **Remove** takes a project out for good, once you have said yes to it.
 - **Open… and Save…** are still there, for a demo as a file of its own: to hand to someone,
   or keep with your code. A demo opened from a file becomes a project.
 
