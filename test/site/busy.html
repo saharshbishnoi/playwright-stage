@@ -103,7 +103,8 @@
 
     // The list is put in another order by the browser's own dragging.
     const look = document.getElementById('look');
-    look.firstElementChild.onfocus = () => setTimeout(() => {
+    const plain = look.firstElementChild;
+    plain.onfocus = () => setTimeout(() => {
         const box = document.createElement('input');
         box.setAttribute('role', 'combobox');
         box.setAttribute('aria-label', 'Search the shop');
@@ -111,6 +112,7 @@
         box.name = 'q';
         box.placeholder = 'Search the shop';
         box.oninput = () => say(`Looking for ${box.value}`);
+        box.value = plain.value;   // what was typed while it was on its way is carried over
         look.replaceChildren(box);
         box.focus();
     }, 150);

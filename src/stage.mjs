@@ -583,11 +583,19 @@ export class Stage {
         if (step.do === 'hover' && same && last.do === 'hover') return;   // pointing at the same thing twice is once
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
-            // But not a click that made the field into another one (a search box that the page
+            // But not when the field has become another one since (a search box that the page
             // swaps for a box with suggestions once it is pressed): played again, the field
-            // typed into is not there until that click has been made.
-            const swapped = last && last.do === 'click' && last.mark && step.mark && last.mark !== step.mark;
-            if (same && !swapped && (last.do === 'fill' || last.do === 'click')) this.typed.delete(into.pop().id);
+            // typed into is not there until the first has been pressed. So the press stays,
+            // and if typing had already begun in the first field, a press is what is kept of it.
+            if (same && (last.do === 'fill' || last.do === 'click')) {
+                const swapped = last.mark && step.mark && last.mark !== step.mark;
+                if (!swapped) this.typed.delete(into.pop().id);
+                else if (last.do === 'fill') {
+                    this.typed.delete(last.id);
+                    for (const key of ['text', 'env', 'random']) delete last[key];
+                    last.do = 'click';
+                }
+            }
         } else if (step.do === 'select') {
             if (same && last.do === 'select') into.pop();
         } else if (step.do === 'dblclick') {

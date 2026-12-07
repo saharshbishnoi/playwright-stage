@@ -305,6 +305,18 @@ test('a click that swaps a field for another is kept, so the field is there to t
     assert.deepEqual(stage.tail.map((step) => step.do), ['click', 'fill'], 'the click is not folded into the typing');
     assert.deepEqual({ by: typed.target.by, role: typed.target.role, name: typed.target.name }, { by: 'role', role: 'combobox', name: 'Search the shop' }, 'the box typed into is the new one');
 
+    // Typing begun before the page has made the swap starts in the first box and goes on in the
+    // second: it is one press and one typing all the same.
+    stage.tail.length = 0;
+    await page.goto(`${site.url}busy.html`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('#look input').click();
+    await page.keyboard.type('t');
+    await page.getByRole('combobox', { name: 'Search the shop' }).waitFor();
+    await page.keyboard.type('ea');
+    await settled();
+    assert.deepEqual(stage.tail.map((step) => [step.do, step.text]), [['click', undefined], ['fill', 'tea']]);
+
     // In a field that stays as it is, the click is still folded into the typing.
     await page.locator('#who input[type="text"]').click();
     await page.keyboard.type('sam');
