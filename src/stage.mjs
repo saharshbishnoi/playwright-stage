@@ -33,10 +33,10 @@ import { locate, randomKey, runStep, sameTarget, stepLabel, whyMissed } from './
 
 // The hands a preview watches, to mark a step that could not find its target.
 // (Waiting for a thing to be there is among them: smooth scrolling does that before it scrolls.)
-const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption'];
-const SEEN = ['click', 'dblclick', 'fill', 'select', 'press', 'handover'];    // what the recorder may tell
+const HANDS = ['waitFor', 'hover', 'click', 'dblclick', 'check', 'uncheck', 'fill', 'press', 'selectOption', 'dragTo'];
+const SEEN = ['click', 'dblclick', 'fill', 'select', 'press', 'hover', 'drag', 'handover'];    // what the recorder may tell
 const KINDS = [...SEEN, 'check', 'uncheck', 'goto', 'back', 'forward', 'reload'];   // what a saved demo may hold
-const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select'];        // the kinds that need a target
+const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select', 'hover', 'drag'];   // the kinds that need a target
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
 // The roles a thing is asked for by, when Playwright says what it is and what it is called.
@@ -61,6 +61,11 @@ function tidyTarget(raw, withOthers = true) {
     if (target.by === 'role') Object.assign(target, { role: short(raw.role, 40), name: short(raw.name, 200) });
     if (raw.in && raw.in.testid) target.in = { testid: short(raw.in.testid, 200) };
     else if (raw.in && /^(\[role="[a-z]+"\]|[a-z][a-z0-9]*)$/.test(raw.in.css || '') && raw.in.has) target.in = { css: raw.in.css, has: short(raw.in.has, 80) };
+    // The frames it is in, outermost first: each told by a frame's own name, id, title or address, or its place.
+    if (Array.isArray(raw.frame) && raw.frame.length) {
+        const frame = raw.frame.slice(0, 4).map((css) => short(css, 300));
+        if (frame.every((css) => /^i?frame\b/.test(css))) target.frame = frame;
+    }
     if (withOthers && Array.isArray(raw.also)) {
         const also = raw.also.slice(0, 4).map((way) => tidyTarget(way, false)).filter(Boolean);
         if (also.length) target.also = also;
@@ -91,6 +96,14 @@ function tidyStep(raw) {
         }
     }
     if (raw.do === 'select') step.value = short(raw.value, 500);
+    if (raw.do === 'drag') {
+        // Where it is put down is a target like any other; where on each it is held, a few pixels in.
+        step.to = tidyTarget(raw.to);
+        if (!step.to) return null;
+        const spot = (at) => (at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: Math.max(0, Math.min(5000, Math.round(at.x))), y: Math.max(0, Math.min(5000, Math.round(at.y))) } : null);
+        if (spot(raw.from)) step.from = spot(raw.from);
+        if (spot(raw.at)) step.at = spot(raw.at);
+    }
     if (raw.do === 'press') step.key = short(raw.key, 40);
     if (raw.do === 'handover') step.note = short(raw.note, 120);
     if (raw.do === 'goto') {
@@ -139,6 +152,7 @@ export class Stage {
         this.lastKey = 0;          // the id of the key inserted last, to insert the same again
         this.redo = null;          // while a step or a stage is being recorded again: see recordAgain
         this.sure = new Map();     // the number of a thing touched on this page -> its target as Playwright confirmed it
+        this.frames = new WeakMap();   // a frame within the page -> how to find it from the page
         this.cleared = null;       // the recording as it was before Clear, while that can still be undone
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
@@ -439,7 +453,7 @@ export class Stage {
     #editStep(id, { find, value }) {
         const found = this.#findStep(id);
         if (!found) return;
-        const { id: same, state, why, seen, mark, ...raw } = structuredClone(found.step);
+        const { id: same, state, why, seen, mark, toMark, ...raw } = structuredClone(found.step);
         if (typeof find === 'string' && find.trim() && raw.target) {
             const part = raw.target.by === 'role' ? 'name' : 'text';
             // With other words it may be another thing: the other ways to find the old one no longer go with it.
@@ -501,8 +515,46 @@ export class Stage {
     // Something was done on the stage. Checked, tidied, and added to the steps since the
     // last stage; typing into one field becomes one step, however many keys it took.
     #saw(source, event) {
-        if (this.mode !== 'recording' || source.page !== this.page || source.frame !== this.page.mainFrame()) return;
+        if (this.mode !== 'recording' || source.page !== this.page) return;
         if (!event || !SEEN.includes(event.do)) return;
+        if (source.frame === this.page.mainFrame()) return this.#sawIn(source.frame, event, []);
+        // In a frame within the page: which frame it is has to be asked first, so what is done
+        // in frames is taken in the order it was done.
+        this.inFrames = (this.inFrames || Promise.resolve())
+            .then(() => this.#frameOf(source.frame))
+            .then((frames) => { if (frames && this.mode === 'recording') this.#sawIn(source.frame, event, frames); })
+            .catch(() => {});
+    }
+
+    // How to find a frame from the page: each frame on the way to it, outermost first, by the
+    // frame's own name, id, title or address if that finds it alone, or else by its place.
+    async #frameOf(frame) {
+        if (this.frames.has(frame)) return this.frames.get(frame);
+        const way = [];
+        for (let at = frame; at && at.parentFrame(); at = at.parentFrame()) {
+            const el = await at.frameElement();
+            way.unshift(await el.evaluate((node) => {
+                const tag = node.tagName.toLowerCase();
+                const all = [...node.ownerDocument.querySelectorAll('iframe, frame')];
+                for (const says of ['name', 'id', 'title', 'src']) {
+                    const value = node.getAttribute(says);
+                    if (!value || value.length > 200) continue;
+                    const css = says === 'id' ? `${tag}#${CSS.escape(value)}` : `${tag}[${says}="${value.replace(/["\\]/g, '\\$&')}"]`;
+                    if (node.ownerDocument.querySelectorAll(css).length === 1) return css;
+                }
+                return `${tag} >> nth=${all.filter((one) => one.tagName === node.tagName).indexOf(node)}`;
+            }));
+        }
+        this.frames.set(frame, way);
+        return way;
+    }
+
+    // `frames` says which frame within the page the thing is in: none for the page itself.
+    #sawIn(frame, event, frames) {
+        if (frames.length) {
+            const inFrame = (way) => (way ? { ...way, frame: frames } : way);
+            event = { ...event, target: inFrame(event.target), others: (event.others || []).map(inFrame), to: inFrame(event.to), toOthers: (event.toOthers || []).map(inFrame) };
+        }
         const step = tidyStep(event);
         if (!step) return;
         step.id = this.nextId++;
@@ -514,7 +566,12 @@ export class Stage {
             step.mark = Number(event.mark) || 0;
             const sure = this.sure.get(step.mark);
             if (sure && sameTarget(sure.seen, step.seen)) step.target = sure.target;
-            else this.#refine(step.seen, event.others, step.mark);   // not waited for: the step is recorded now
+            else this.#refine(frame, step.seen, event.others, step.mark, 'target');   // not waited for: the step is recorded now
+        }
+        if (step.to) {
+            // Where a dragged thing is put down is asked about in the same way.
+            step.toMark = Number(event.toMark) || 0;
+            this.#refine(frame, step.to, event.toOthers, step.toMark, 'to');
         }
         // Where steps go as they are recorded: the steps since the last stage or, while a step
         // or a stage is being recorded again, the steps done in its place so far.
@@ -523,6 +580,7 @@ export class Stage {
         const onSame = (a, b) => sameTarget(a.seen || a.target, b.seen || b.target);
         const same = last && onSame(last, step);
 
+        if (step.do === 'hover' && same && last.do === 'hover') return;   // pointing at the same thing twice is once
         if (step.do === 'fill') {
             // The click that put the caret in the field, and the typing so far, are replaced.
             if (same && (last.do === 'fill' || last.do === 'click')) this.typed.delete(into.pop().id);
@@ -558,14 +616,15 @@ export class Stage {
     //
     // It is asked just after the step is recorded. If the page has already moved on, nothing
     // can be told, and the recorder's own choice stands.
-    async #refine(seen, others, mark) {
+    async #refine(frame, seen, others, mark, part) {
         const { page } = this;
         if (!mark || typeof page.locator !== 'function') return;
         const ways = [seen, ...(Array.isArray(others) ? others.slice(0, 8) : [])].map((way) => tidyTarget(way, false)).filter(Boolean);
         // What Playwright itself calls the thing (a link named "2 Curate") is the surest way of
         // all, when it finds one thing: it goes before the recorder's readings of the same,
         // though after a test id, a label or a placeholder, which say more of a field.
-        const named = await this.#nameOf(mark);
+        const named = await this.#nameOf(frame, mark);
+        if (named && seen.frame) named.frame = seen.frame;
         if (named) {
             const same = (way) => way.by === 'role' && way.role === named.role && way.name === named.name;
             const inside = ways.find((way) => way.in);
@@ -592,13 +651,18 @@ export class Stage {
         const byPlace = (way) => way.by === 'css' && way.text.includes(':nth-of-type');
         const reserve = holds.slice(1).filter((way) => !(holds[0].in && byPlace(way))).slice(0, 3);
         const target = reserve.length ? { ...holds[0], also: reserve } : holds[0];
-        this.sure.set(mark, { seen, target });
-        if (this.sure.size > 200) this.sure.delete(this.sure.keys().next().value);
+        if (part === 'target') {
+            this.sure.set(mark, { seen, target });
+            if (this.sure.size > 200) this.sure.delete(this.sure.keys().next().value);
+        }
         // Any step still in the recording that was told of this thing takes the surer target.
         let changed = false;
         for (const step of [...this.stages.flatMap((s) => s.steps), ...this.tail]) {
-            if (step.mark === mark && step.seen && sameTarget(step.seen, seen)) {
+            if (part === 'target' && step.mark === mark && step.seen && sameTarget(step.seen, seen)) {
                 step.target = target;
+                changed = true;
+            } else if (part === 'to' && step.toMark === mark && step.to) {
+                step.to = target;
                 changed = true;
             }
         }
@@ -608,10 +672,9 @@ export class Stage {
     // What Playwright calls a thing that was touched: its role and its name, as Playwright
     // itself works them out (which is how it will look for it). Nothing, if it has no role
     // that things are asked for by, or no name.
-    async #nameOf(mark) {
-        const { page } = this;
+    async #nameOf(frame, mark) {
         const asked = `asked-${mark}`;
-        const flag = (number, value) => page.evaluate(([n, v]) => {
+        const flag = (number, value) => frame.evaluate(([n, v]) => {
             const touched = window.__stageSawMarked && window.__stageSawMarked(n);
             if (!touched) return false;
             if (v) touched.setAttribute('data-stage-asked', v); else touched.removeAttribute('data-stage-asked');
@@ -619,7 +682,7 @@ export class Stage {
         }, [number, value]).catch(() => false);
         if (!await flag(mark, asked)) return null;
         // The thing is told to Playwright by a passing mark of its own, taken off again at once.
-        const told = await page.locator(`[data-stage-asked="${asked}"]`).ariaSnapshot({ timeout: 1500 }).catch(() => '');
+        const told = await frame.locator(`[data-stage-asked="${asked}"]`).ariaSnapshot({ timeout: 1500 }).catch(() => '');
         await flag(mark, '');
         const first = told.split('\n')[0].replace(/^- '(.*)':?$/, (all, inner) => `- ${inner.replace(/''/g, "'")}`);
         const said = /^- ([a-z]+) "((?:[^"\\]|\\.)*)"/.exec(first);
@@ -933,7 +996,7 @@ export class Stage {
 
     // The demo as it is saved to a file. What was typed to sign in is not in it.
     saved() {
-        const plain = (steps) => steps.map(({ id, state, why, seen, mark, ...step }) => step);
+        const plain = (steps) => steps.map(({ id, state, why, seen, mark, toMark, ...step }) => step);
         return {
             app: 'playwright-stage',
             version: 1,
