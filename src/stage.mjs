@@ -587,7 +587,11 @@ export class Stage {
             if (fits) holds.push(way);
         }
         if (!holds.length) return;
-        const target = holds.length > 1 ? { ...holds[0], also: holds.slice(1, 4) } : holds[0];
+        // One of several alike is known by the row it is in. Its place on the page is no reserve
+        // for that: if the row could not be found, the thing at that place may be another's.
+        const byPlace = (way) => way.by === 'css' && way.text.includes(':nth-of-type');
+        const reserve = holds.slice(1).filter((way) => !(holds[0].in && byPlace(way))).slice(0, 3);
+        const target = reserve.length ? { ...holds[0], also: reserve } : holds[0];
         this.sure.set(mark, { seen, target });
         if (this.sure.size > 200) this.sure.delete(this.sure.keys().next().value);
         // Any step still in the recording that was told of this thing takes the surer target.
