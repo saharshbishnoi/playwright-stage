@@ -39,6 +39,7 @@ const KINDS = [...SEEN, 'check', 'uncheck', 'goto', 'back', 'forward', 'reload']
 const POINTED = ['click', 'dblclick', 'check', 'uncheck', 'fill', 'select', 'hover', 'drag'];   // the kinds that need a target
 const WAYS = ['role', 'label', 'placeholder', 'text', 'title', 'alt', 'testid', 'css'];
 const short = (value, most) => String(value ?? '').slice(0, most);
+const many = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;   // "1 step", "3 steps"
 // The roles a thing is asked for by, when Playwright says what it is and what it is called.
 const ASKED_BY = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option',
     'treeitem', 'textbox', 'searchbox', 'combobox', 'spinbutton', 'slider', 'heading', 'img', 'cell', 'gridcell', 'row', 'listitem'];
@@ -153,7 +154,7 @@ export class Stage {
         this.redo = null;          // while a step or a stage is being recorded again: see recordAgain
         this.sure = new Map();     // the number of a thing touched on this page -> its target as Playwright confirmed it
         this.frames = new WeakMap();   // a frame within the page -> how to find it from the page
-        this.cleared = null;       // the recording as it was before Clear, while that can still be undone
+        this.cleared = null;       // what Clear or Start over took out, while that can still be undone
         this.nextId = 1;
         this.envFile = '';         // the .env file sign-in details are read from, if the window has one
         this.readEnv();
@@ -208,7 +209,7 @@ export class Stage {
             exported: Boolean(this.exported),
             presenting: this.presenting,
             keyAgain: this.keys.has(this.lastKey),   // whether there is a random key to insert again
-            cleared: this.#canUnclear(),             // whether a Clear can still be undone
+            cleared: this.#canUnclear(),             // whether a Clear, or a Start over, can still be undone
             // What is being recorded again, if anything: the stage it is in (0: the steps since
             // the last stage), whether it is the whole stage, and the steps standing in its place now.
             redo: this.redo && {
@@ -242,7 +243,7 @@ export class Stage {
         const stage = this.stages.find((s) => s.id === message.id);
         // Anything that changes the recording by hand, or plays it, ends a recording-again
         // first, keeping what has been done of it: the places it counts by would no longer hold.
-        if (this.redo && ['join', 'remove', 'move', 'stepRemove', 'stepMove', 'stepEdit', 'undo', 'clear', 'stepRecord', 'stageRecord'].includes(message.type)) this.#endRedo(true);
+        if (this.redo && ['join', 'remove', 'move', 'stepRemove', 'stepMove', 'stepEdit', 'undo', 'clear', 'startOver', 'stepRecord', 'stageRecord'].includes(message.type)) this.#endRedo(true);
         switch (message.type) {
             case 'hello':
                 this.readEnv();
@@ -321,8 +322,21 @@ export class Stage {
                 if (!playing) this.tail.pop();
                 break;
             case 'clear':
-                // Take out everything recorded, at one press. What was there is remembered
-                // until something new is recorded, so a press by mistake can be undone.
+                // Take out the steps that are not yet a stage. The stages stay as they are.
+                // What was there is remembered until something new is recorded, so it can
+                // be brought back.
+                if (!playing && this.tail.length) {
+                    const typed = new Map(this.tail.filter((step) => this.typed.has(step.id)).map((step) => [step.id, this.typed.get(step.id)]));
+                    this.cleared = { stages: null, tail: this.tail, typed };
+                    for (const id of typed.keys()) this.typed.delete(id);
+                    this.tail = [];
+                    this.exported = '';
+                    this.say = `Cleared ${many(this.cleared.tail.length, 'step')} that ${this.cleared.tail.length === 1 ? 'was' : 'were'} not yet a stage.`;
+                }
+                break;
+            case 'startOver':
+                // Take out everything recorded: every stage, and the steps since. Where the
+                // demo starts, its name and its options stay. It is remembered like a Clear.
                 if (!playing && (this.stages.length || this.tail.length)) {
                     this.cleared = { stages: this.stages, tail: this.tail, typed: new Map(this.typed) };
                     this.stages = [];
@@ -330,12 +344,14 @@ export class Stage {
                     this.typed.clear();
                     this.keys.clear();
                     this.exported = '';
-                    this.say = 'Cleared the recording.';
+                    this.say = 'Took out everything recorded.';
                 }
                 break;
             case 'unclear':
                 if (!playing && this.#canUnclear()) {
-                    ({ stages: this.stages, tail: this.tail, typed: this.typed } = this.cleared);
+                    if (this.cleared.stages) this.stages = this.cleared.stages;
+                    this.tail = this.cleared.tail;
+                    for (const [id, text] of this.cleared.typed) this.typed.set(id, text);
                     this.cleared = null;
                     this.say = '';
                 }
@@ -410,9 +426,9 @@ export class Stage {
         this.push();
     }
 
-    // A Clear can be undone for as long as nothing has been recorded since.
+    // A Clear, or a Start over, can be undone for as long as nothing has been recorded since.
     #canUnclear() {
-        return Boolean(this.cleared) && !this.stages.length && !this.tail.length;
+        return Boolean(this.cleared) && !this.tail.length && !(this.cleared.stages && this.stages.length);
     }
 
     // Where a step is: the list it is in (a stage's steps, or the steps since the last

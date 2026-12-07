@@ -89,31 +89,65 @@ test('a step is changed by hand, checked as it is, and taken out', async () => {
     stage.close();
 });
 
-test('Clear takes out everything recorded at one press, and can be undone until something new is recorded', async () => {
+test('Clear takes out only the steps that are not yet a stage, and can be undone until something new is recorded', async () => {
     const { stage, did } = await recorded();
     did({ do: 'fill', target: { by: 'label', text: 'Password' }, env: 'DEMO_PASSWORD', text: 'typed-secret' });
     const secret = stage.tail.at(-1).id;
+    // A password typed in a stage too: it is none of what Clear takes.
+    await stage.handle({ type: 'stepMove', id: secret, to: stage.stages[0].id, before: null });
+    did({ do: 'fill', target: { by: 'label', text: 'Again' }, env: 'DEMO_PASSWORD', text: 'typed-again' });
+    const again = stage.tail.at(-1).id;
     const before = stage.saved();
     assert.equal(stage.view().cleared, false);
 
     await stage.handle({ type: 'clear' });
-    assert.deepEqual([stage.stages.length, stage.tail.length], [0, 0]);
-    assert.equal(stage.url, 'http://shop.test/', 'where the demo starts is kept');
+    assert.deepEqual(names(stage), ['One', 'Two', 'Three'], 'the stages stay');
+    assert.deepEqual(stage.saved().stages, before.stages, 'as they were');
+    assert.deepEqual(stage.tail, []);
+    assert.deepEqual([stage.typed.get(secret), stage.typed.has(again)], ['typed-secret', false]);
     assert.equal(stage.view().cleared, true);
-    assert.match(stage.say, /Cleared/);
+    assert.equal(stage.say, 'Cleared 3 steps that were not yet a stage.');
     await stage.handle({ type: 'clear' });   // with nothing to clear, it does not forget what can be undone
     assert.equal(stage.view().cleared, true);
 
     await stage.handle({ type: 'unclear' });
     assert.deepEqual(stage.saved(), before);
-    assert.equal(stage.typed.get(secret), 'typed-secret', 'what was typed to sign in comes back with it');
+    assert.equal(stage.typed.get(again), 'typed-again', 'what was typed to sign in comes back with it');
     assert.equal(stage.view().cleared, false);
 
-    // Cleared again, and something new recorded: the old recording can no longer come back over it.
+    // Cleared again, and something new recorded: the old steps can no longer come back over it.
     await stage.handle({ type: 'clear' });
     did(click('New'));
     assert.equal(stage.view().cleared, false);
     await stage.handle({ type: 'unclear' });
     assert.deepEqual(labels(stage.view().tail), ['Click New']);
+    stage.close();
+});
+
+test('Start over takes out everything recorded, and can be undone until something new is recorded', async () => {
+    const { stage, did } = await recorded();
+    did({ do: 'fill', target: { by: 'label', text: 'Password' }, env: 'DEMO_PASSWORD', text: 'typed-secret' });
+    const secret = stage.tail.at(-1).id;
+    const before = stage.saved();
+
+    await stage.handle({ type: 'startOver' });
+    assert.deepEqual([stage.stages.length, stage.tail.length], [0, 0]);
+    assert.equal(stage.url, 'http://shop.test/', 'where the demo starts is kept');
+    assert.equal(stage.view().cleared, true);
+    await stage.handle({ type: 'startOver' });   // with nothing to take out, it does not forget what can be undone
+    assert.equal(stage.view().cleared, true);
+
+    await stage.handle({ type: 'unclear' });
+    assert.deepEqual(stage.saved(), before);
+    assert.equal(stage.typed.get(secret), 'typed-secret');
+    assert.equal(stage.view().cleared, false);
+
+    // Started over again, and a stage recorded: the old recording can no longer come back over it.
+    await stage.handle({ type: 'startOver' });
+    did(click('New'));
+    await stage.handle({ type: 'addStage', name: 'New' });
+    assert.equal(stage.view().cleared, false);
+    await stage.handle({ type: 'unclear' });
+    assert.deepEqual(names(stage), ['New']);
     stage.close();
 });

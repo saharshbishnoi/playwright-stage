@@ -242,7 +242,7 @@ test('a saved demo opens again as it was, without what was typed to sign in', as
     assert.doesNotMatch(file, /typed-secret|typed@example/);
     const before = stage.saved();
 
-    await stage.handle({ type: 'clear' });
+    await stage.handle({ type: 'startOver' });
     assert.equal(stage.stages.length, 0);
     await stage.handle({ type: 'load' });
     assert.deepEqual(stage.saved(), before);
@@ -269,7 +269,7 @@ test('a file that is not a demo, or has things in it that are not steps, does no
 });
 
 test('a random key is typed while recording, and a new one each time the demo plays', async () => {
-    await stage.handle({ type: 'clear' });
+    await stage.handle({ type: 'startOver' });
     await stage.handle({ type: 'record' });
     assert.equal(stage.mode, 'recording');
     await page.goto(site.url);

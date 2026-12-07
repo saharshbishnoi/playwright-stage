@@ -109,7 +109,8 @@ $('play-one').onclick = () => { if (picked) send({ type: 'play', id: picked }); 
 $('stop').onclick = () => send({ type: 'stop' });
 $('present').onclick = () => send({ type: 'present' });
 $('add').onclick = () => ask({ add: true });
-$('clear').onclick = () => send({ type: 'clear' });   // everything recorded, at one press; Undo is offered beside what the app says
+// The steps that are not yet a stage; the stages stay. Undo is offered beside what the app says.
+$('clear').onclick = () => send({ type: 'clear' });
 // A random key, into the field the keyboard is in on the stage.
 $('key-digits').onclick = () => send({ type: 'key', kind: 'digits', length: Number($('key-length').value) });
 $('key-letters').onclick = () => send({ type: 'key', kind: 'letters', length: Number($('key-length').value) });
@@ -315,7 +316,7 @@ function drawLeft() {
     $('stop').disabled = !playing;
     $('present').disabled = playing || !view.url;
     $('add').disabled = playing || !view.url;
-    $('clear').disabled = playing || !(view.stages.length || view.tail.length);
+    $('clear').disabled = playing || !view.tail.length;
     $('key-digits').disabled = $('key-letters').disabled = view.mode !== 'recording';
     $('key-again').disabled = view.mode !== 'recording' || !view.keyAgain;
 
@@ -605,9 +606,10 @@ function drawRight(changedTab) {
             }
             if (view.envFile) env.append(make('div', 'say', `To keep them between starts, put them in ${view.envFile}`));
             const again = make('button', 'act', 'Start over');
-            again.title = 'Forget the recording and begin again';
+            again.title = 'Take out every stage and step, and begin again at the same address';
             again.style.padding = '8px 0 6px';
-            again.onclick = () => send({ type: 'clear' });
+            again.disabled = view.mode === 'playing' || !(view.stages.length || view.tail.length);
+            again.onclick = () => send({ type: 'startOver' });
             body.append(env, again);
             if (view.projects) projectRows(body);
         } else {
