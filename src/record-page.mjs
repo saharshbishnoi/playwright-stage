@@ -6,8 +6,11 @@
 // app then asks Playwright itself which of them hold (see `#refine` in stage.mjs), keeps
 // the first that does as the target and the rest in reserve.
 
+//
+// It runs in the page and in every frame inside it: a thing in a frame is told from its
+// own frame, and the app adds which frame that is.
+
 export function recordPage(bindingName) {
-    if (window !== window.top) return;   // only the page itself, not frames inside it
     const tell = (event) => { try { window[bindingName](event); } catch { /* the app has gone */ } };
 
     const clean = (text) => String(text || '').replace(/\s+/g, ' ').trim();
@@ -237,11 +240,144 @@ export function recordPage(bindingName) {
     const meant = (el) => el.closest('button, a[href], input, select, textarea, summary, label, [role="button"], '
         + '[role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"]') || el;
 
+    // ------------------------------------------------------------------------------------
+    // Pointing. Resting the mouse on a thing is not told, unless it is what brought into
+    // view the thing pressed next: a menu that opens under the mouse. Then the pointing is
+    // a step of its own before the press, or the press would find nothing to press.
+    // ------------------------------------------------------------------------------------
+    const over = [];                  // the last few things the mouse came onto, latest last
+    const brought = new WeakMap();    // a thing that came into view while the mouse rested -> what it rested on
+    let rested = null;                // what the mouse is on, and since when
+    addEventListener('mouseover', (e) => {
+        const on = hit(e);
+        if (!on) return;
+        over.push(on);
+        if (over.length > 30) over.shift();
+        rested = { on, at: performance.now() };
+    }, true);
+    addEventListener('mousedown', () => { rested = null; }, true);
+    // What the page itself brings into view while the mouse rests (a menu opened by its own script).
+    new MutationObserver((changes) => {
+        if (!rested || performance.now() - rested.at > 700) return;
+        for (const change of changes) {
+            const shown = change.type === 'childList' ? [...change.addedNodes] : [change.target];
+            for (const node of shown) {
+                if (!(node instanceof Element)) continue;
+                if (!node.contains(rested.on) && seen(node)) brought.set(node, rested.on);
+                // A change to the thing rested on, or to what it is in, may show a menu inside it:
+                // what floats over the page there and can now be seen counts as brought into view.
+                // (A row that merely lights up under the mouse brings nothing.)
+                if (change.type !== 'attributes' || node === document.body || node === document.documentElement) continue;
+                const inside = node.getElementsByTagName('*');
+                if (inside.length > 400) continue;
+                for (const part of inside) {
+                    if (part.contains(rested.on) || !seen(part)) continue;
+                    if (['absolute', 'fixed'].includes(getComputedStyle(part).position)) brought.set(part, rested.on);
+                }
+            }
+        }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden', 'aria-expanded'] });
+
+    // The rules of the page's styles that show a thing only while the mouse is on another.
+    let hoverRules = null;
+    let sheetsThen = -1;
+    function rulesOnHover() {
+        if (hoverRules && sheetsThen === document.styleSheets.length) return hoverRules;
+        sheetsThen = document.styleSheets.length;
+        hoverRules = [];
+        const SHOWS = ['display', 'visibility', 'opacity', 'transform', 'max-height', 'height', 'clip', 'clip-path', 'pointer-events', 'left', 'top'];
+        const read = (rules) => {
+            for (const rule of rules) {
+                if (rule.cssRules && !rule.selectorText) read(rule.cssRules);   // inside a media query and the like
+                if (!rule.selectorText || !rule.selectorText.includes(':hover') || !SHOWS.some((says) => rule.style && rule.style.getPropertyValue(says))) continue;
+                for (const selector of rule.selectorText.split(',')) {
+                    const at = selector.lastIndexOf(':hover');
+                    // Only a plain "while the mouse is on this": not one wrapped in :not() or :has().
+                    if (at < 0 || (selector.slice(0, at).split('(').length !== selector.slice(0, at).split(')').length)) continue;
+                    const rest = selector.slice(at + 6);
+                    const more = rest.search(/[\s>+~]/);
+                    if (more < 0) continue;   // it shows the thing itself differently: nothing is brought into view
+                    hoverRules.push({ whole: selector.trim(), source: (selector.slice(0, at + 6) + rest.slice(0, more)).trim() });
+                }
+            }
+        };
+        for (const sheet of document.styleSheets) {
+            try { read(sheet.cssRules); } catch { /* another site's styles cannot be read */ }
+        }
+        return hoverRules;
+    }
+    // What the mouse must rest on for this thing to be in view, if anything.
+    function pointedFirst(el) {
+        // Brought into view by the page's own script while the mouse rested.
+        for (let at = el; at && at !== document.body; at = at.parentElement) {
+            const on = brought.get(at);
+            if (on && on.isConnected && on !== el && !el.contains(on)) return on;
+        }
+        // Shown by a style only while the mouse is on something.
+        for (const rule of rulesOnHover()) {
+            let shown = null;
+            try { shown = el.closest(rule.whole); } catch { continue; }
+            if (!shown) continue;
+            let sources = [];
+            try { sources = [...document.querySelectorAll(rule.source)]; } catch { continue; }
+            const source = sources.reverse().find((one) => one !== shown && one !== el);
+            if (!source) continue;
+            // The mouse came to the menu from the thing that opens it: that is what to point at.
+            const from = [...over].reverse().find((one) => !shown.contains(one) && source.contains(one));
+            return from ? meant(from) : source;
+        }
+        return null;
+    }
+    let lastPointed = null;
+    function tellPointing(el) {
+        const first = pointedFirst(el);
+        if (!first || first === lastPointed) return;
+        lastPointed = first;
+        tell({ do: 'hover', ...found(first) });
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Dragging: a thing picked up and put down somewhere else. Told whether the page uses
+    // the browser's own dragging or follows the mouse itself (a slider, a sortable list).
+    // ------------------------------------------------------------------------------------
+    let lastDrag = -1e9;   // when a drag was last told (long ago, to begin with): the click that ends one is part of it
+    let lifted = null;   // what the mouse went down on, and where
+    const placeIn = (el, e) => {
+        const box = el.getBoundingClientRect();
+        return { x: Math.round(e.clientX - box.left), y: Math.round(e.clientY - box.top) };
+    };
+    function tellDrag(from, start, to, end) {
+        const there = waysOf(to);
+        lastDrag = performance.now();
+        tell({ do: 'drag', ...found(from), from: placeIn(from, start), to: there[0], toOthers: there.slice(1), toMark: markOf(to), at: placeIn(to, end) });
+    }
+    addEventListener('dragstart', (e) => { if (hit(e)) lifted = { el: hit(e), e, own: true }; }, true);
+    addEventListener('drop', (e) => {
+        if (lifted && lifted.own && hit(e)) tellDrag(lifted.el, lifted.e, hit(e), e);
+        lifted = null;
+    }, true);
+    addEventListener('mousedown', (e) => { if (hit(e) && e.button === 0) lifted = { el: hit(e), e, own: false }; }, true);
+    addEventListener('mouseup', (e) => {
+        const was = lifted;
+        lifted = null;
+        if (!was || was.own || !hit(e)) return;
+        const far = Math.hypot(e.clientX - was.e.clientX, e.clientY - was.e.clientY);
+        // Not a drag: hardly moved; or words being picked out with the mouse, in a field or on the page.
+        if (far < 12 || isTextBox(was.el) || was.el.matches('select, option') || String(getSelection()).trim()) return;
+        // Where it was put down: what is under the mouse, but not the thing itself, which has
+        // followed the mouse there. A knob is put down on its track, a card on the column under it.
+        const under = document.elementsFromPoint(e.clientX, e.clientY).find((one) => one !== was.el && !was.el.contains(one)) || hit(e);
+        tellDrag(was.el, was.e, under, e);
+    }, true);
+
     let lastLabel = null;   // a click on a label is passed on to its field: note it, to count the two as one
-    let lastEnter = 0;      // when Enter was last pressed: it presses a form's button for you, which is not a press of yours
+    let lastEnter = -1e9;   // when Enter was last pressed (long ago, to begin with): it presses a form's button for you, which is not a press of yours
+    let lastOver = null;    // for Alt + H, below
+    addEventListener('mouseover', (e) => { lastOver = hit(e) || lastOver; }, true);
     addEventListener('click', (e) => {
         if (!hit(e)) return;
         const el = meant(hit(e));
+        if (performance.now() - lastDrag < 120) return;   // the end of a drag, not a press
         // Enter in a field sends its form by pressing the form's button. The key is told; the press it made is not.
         if (e.detail === 0 && performance.now() - lastEnter < 400) return;
         if (lastLabel && lastLabel.control === el && performance.now() - lastLabel.at < 80) return;
@@ -249,6 +385,7 @@ export function recordPage(bindingName) {
         // Choosing in a list is told by the choice itself, below.
         if (el.matches('select, option')) return;
         if (el.matches('input[type="file"]')) return;
+        tellPointing(el);
         tell({ do: 'click', ...found(el, hit(e)) });
     }, true);
 
@@ -281,6 +418,13 @@ export function recordPage(bindingName) {
         'PageUp', 'PageDown', 'Home', 'End'];
     addEventListener('keydown', (e) => {
         if (['Control', 'Meta', 'Alt', 'Shift', 'Insert'].includes(e.key) || e.repeat) return;
+        // Alt + H: point at whatever the mouse is on, as a step, where nothing else would tell of it.
+        if (e.altKey && e.code === 'KeyH') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (lastOver && lastOver.isConnected) tell({ do: 'hover', ...found(meant(lastOver)) });
+            return;
+        }
         const held = e.ctrlKey || e.metaKey || e.altKey;
         if (!held && !NAMED.includes(e.key) && !/^F\d+$/.test(e.key)) return;
         // Copying and pasting use whatever is on the clipboard on the day: the typing is told instead.
